@@ -33,6 +33,7 @@ await build({
   format: "esm",
   platform: "node",
   target: "node22",
+  external: ["bufferutil", "utf-8-validate"], // optional native add-ons of ws; it works without them
 });
 
 console.log(`built dist/viewer and dist/worker/${APP.id}.mjs`);

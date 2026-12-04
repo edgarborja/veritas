@@ -24,8 +24,12 @@ export const KIND_STATUS = 35910; // worker -> everyone, plaintext heartbeat (op
 export const DEFAULT_RELAYS = ["wss://nos.lol", "wss://relay.damus.io", "wss://relay.primal.net"];
 
 export const LIMITS = {
-  /** NIP-44 v2 refuses plaintext above 65,535 bytes; stay under it with room for the envelope. */
-  maxPlaintextBytes: 60_000,
+  /**
+   * Largest message, before encryption. Public relays refuse much less than NIP-44's 65,535-byte maximum:
+   * relay.primal.net rejects ephemeral events over 32,768 bytes. 20,000 bytes pad to 20,480 and encode to about
+   * 27.4 KB of base64, so the whole signed event stays under 32 KB.
+   */
+  maxPlaintextBytes: 20_000,
   /** How long a request stays valid. Also the NIP-40 expiration on the event. */
   requestTtlSec: 120,
   /** Accepted clock difference between the two machines. */

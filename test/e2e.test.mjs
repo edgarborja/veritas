@@ -4,6 +4,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
@@ -236,4 +237,35 @@ test("a malformed bundle is refused whole", () => {
   assert.throws(() => validateBundle(dir), /bundle_id/);
   assert.throws(() => new Library(store).import(dir));
   assert.equal(new Library(store).currentId, "VLB-test0000000002", "the current library is unchanged");
+});
+
+test("an unreachable or silent relay does not stop the worker", async () => {
+  // A "relay" that accepts TCP connections and never answers the WebSocket handshake, so the client's
+  // connection timeout (3 s in nostr-tools) fires while the socket is still connecting.
+  const silent = createServer(() => {});
+  await new Promise((r) => silent.listen(0, "127.0.0.1", r));
+  const h = mkdtempSync(join(tmpdir(), "veritas-deadrelay-"));
+  const st = new Store(h);
+  st.init({ relays: ["ws://127.0.0.1:9", `ws://127.0.0.1:${silent.address().port}`, relay.url], name: "Dead relay" }); // port 9: refused
+  const pool = newPool();
+  pools.push(pool);
+  const w = startWorker({ store: st, pool, handlers: createHandlers({ library: new Library(st), ledger: new Ledger(st) }) });
+  await settle(4000);
+  const sk = generateSecretKey();
+  st.addUser(getPublicKey(sk), "t", "reader");
+  const p2 = newPool();
+  pools.push(p2);
+  const c = new WorkerClient({ sk, workerPubkey: w.pubkey, relays: [relay.url], pool: p2 });
+  c.start();
+  clients.push(c);
+  assert.equal((await c.call("info")).name, "Dead relay");
+  w.stop();
+  silent.close();
+  rmSync(h, { recursive: true, force: true });
+});
+
+test("every event the worker published fits what public relays accept (32 KB)", () => {
+  const sizes = relay.seen.filter((e) => e.kind === KIND_RESPONSE).map((e) => Buffer.byteLength(JSON.stringify(e)));
+  assert.ok(sizes.length > 20);
+  assert.ok(Math.max(...sizes) < 32_768, `largest response event: ${Math.max(...sizes)} bytes`);
 });

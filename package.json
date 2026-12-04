@@ -5,8 +5,12 @@
   "description": "Minimal worker + static viewer that talk through public Nostr relays. Copy and rename.",
   "type": "module",
   "license": "Apache-2.0",
-  "engines": { "node": ">=22" },
-  "bin": { "veritas": "worker/src/cli.js" },
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "veritas": "worker/src/cli.js"
+  },
   "scripts": {
     "worker": "node worker/src/cli.js",
     "build": "node scripts/build.mjs",
@@ -15,10 +19,10 @@
     "dev:viewer": "node scripts/build.mjs && node scripts/serve.mjs"
   },
   "dependencies": {
-    "nostr-tools": "^2.26.1"
+    "nostr-tools": "^2.26.1",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0",
-    "ws": "^8.18.0"
+    "esbuild": "^0.25.0"
   }
 }

@@ -14,6 +14,8 @@ import { join } from "node:path";
 export const BUNDLE_FORMAT = "veritas-library-1";
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_FILE_BYTES = 2_000_000;
+const MAX_ITEM_BYTES = 19_000; // under LIMITS.maxPlaintextBytes, with room for the response envelope
+const size = (v) => Buffer.byteLength(JSON.stringify(v));
 
 const isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v, max = 100_000) => typeof v === "string" && v.length <= max;
@@ -51,6 +53,11 @@ export function validateBundle(dir) {
       if (!isObj(b.report) || !Array.isArray(b.claims) || !Array.isArray(b.conflicts)) problems.push(`${s.id}: report, claims or conflicts missing`);
       if (!isStr(b.target_hash, 128)) problems.push(`${s.id}: target_hash missing`);
       for (const c of b.claims ?? []) if (!isStr(c.id, 64) || !ID_RE.test(c.id)) problems.push(`${s.id}: invalid claim id`);
+      // Each of these is sent alone in one relay message, so each must fit in one.
+      const { claims, conflicts, ...head } = b;
+      for (const [what, item] of [["book header", head], ...(conflicts ?? []).map((c) => ["conflict", c]), ...(claims ?? []).map((c) => ["claim", c])]) {
+        if (size(item) > MAX_ITEM_BYTES) problems.push(`${s.id}: a ${what} is ${size(item)} bytes; at most ${MAX_ITEM_BYTES} fit in one message`);
+      }
     }
   }
   if (problems.length) {

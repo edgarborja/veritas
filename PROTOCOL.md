@@ -207,7 +207,7 @@ A viewer can read the newest one from a relay without a round trip to the worker
 
 ## Large payloads
 
-One message carries at most about 60 KB of JSON. For more, in order of preference:
+One message carries at most 20,000 bytes of JSON before encryption (`LIMITS.maxPlaintextBytes`). NIP-44 itself allows 65,535, but public relays refuse far less: relay.primal.net rejects ephemeral events over 32,768 bytes, and relay.damus.io limits bytes per minute per key. For more, in order of preference:
 
 1. **Paginate.** Give list methods `page` and `pageSize` with a hard cap. Simple and stateless.
 2. **Cap and say so.** Return the newest part and `truncated: true`.
@@ -238,7 +238,7 @@ The worker gives each paired key one role. The role is stored in the worker's co
 
 ### Paging
 
-Every list result has the form `{ items, offset, next, total }`. A worker fills a page up to about 40 KB of JSON, so the number of items varies; call again with `offset: next` until `next` is `null`.
+Every list result has the form `{ items, offset, next, total }`. A worker fills a page up to about 12 KB of JSON (every message must stay under 20 KB before encryption, because public relays refuse ephemeral events over 32 KB), so the number of items varies; call again with `offset: next` until `next` is `null`.
 
 ### Methods
 

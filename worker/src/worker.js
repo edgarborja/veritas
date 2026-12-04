@@ -5,6 +5,8 @@
 //         -> replay check -> envelope validation -> allow list -> rate limit
 //         -> handler -> encrypted response
 
+import WebSocket from "ws";
+import { useWebSocketImplementation } from "nostr-tools/pool";
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
 import { open, ReplayGuard, seal } from "../../shared/channel.js";
 import { newPool } from "../../shared/client.js";
@@ -25,6 +27,20 @@ import { cleanLabel } from "./config.js";
 const STATUS_INTERVAL_SEC = 60;
 
 /** Fixed-window counter: at most `limit` hits per key per minute. */
+// One unreachable relay must never stop the worker.
+// - Node 22's built-in WebSocket re-fires "error" when nostr-tools closes a socket whose connection failed, and the
+//   two recurse until the stack overflows. The `ws` package does not, so the worker uses it.
+// - nostr-tools closes a socket that is still connecting when its connection timeout fires, and removes its own
+//   handlers. `ws` then emits "error" with no listener, which Node treats as fatal. A permanent no-op listener
+//   absorbs it; nostr-tools still sees errors through `onerror` and reconnects as usual.
+class RelaySocket extends WebSocket {
+  constructor(...args) {
+    super(...args);
+    this.on("error", () => {});
+  }
+}
+useWebSocketImplementation(RelaySocket);
+
 class RateLimiter {
   #windows = new Map();
   allow(key, limit) {

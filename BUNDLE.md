@@ -9,6 +9,8 @@ The worker validates it and refuses it whole if anything is malformed. Bundles a
 ```
 
 Identifiers (`bundle_id`, source ids, claim ids) match `^[A-Za-z0-9_-]{1,64}$`. Each file is at most 2 MB.
+Each single conflict, claim, source row, and a book file without its `claims` and `conflicts`, must stay under 19 KB of
+JSON, because each is sent in one relay message (PROTOCOL.md, large payloads). Import refuses larger items.
 Unknown fields are kept and ignored. Text fields are shown as plain text, never as HTML.
 
 ## library.json

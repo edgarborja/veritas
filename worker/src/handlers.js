@@ -4,13 +4,14 @@
 // list (worker.js). Here each call is additionally checked against the caller's role (PERMISSIONS in
 // shared/protocol.js); the role comes from the worker's own config, never from the request.
 //
-// Results must fit in one event (about 60 KB). Lists are therefore paged by size: a call returns as many items
-// as fit in PAGE_BUDGET bytes and a `next` offset to continue from.
+// Results must fit in one event: LIMITS.maxPlaintextBytes (20 KB), set by what public relays accept. Lists are
+// therefore paged by size: a call returns as many items as fit in PAGE_BUDGET bytes (always at least one) and a
+// `next` offset to continue from. A single item must itself stay under the limit.
 
 import { APP, PERMISSIONS, PROTOCOL_VERSION, RpcError } from "../../shared/protocol.js";
 import { roleOf } from "./config.js";
 
-const PAGE_BUDGET = 40_000;
+const PAGE_BUDGET = 12_000;
 const DECISIONS = ["agree", "disagree", "revise", "defer", "request_more_review"];
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
