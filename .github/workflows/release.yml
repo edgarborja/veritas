@@ -1,0 +1,27 @@
+# Attaches the single-file worker to a GitHub Release when you push a tag like v0.1.0.
+# People then install the worker by downloading one file; see README.md.
+name: Release worker
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cd dist/worker && sha256sum *.mjs > SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" dist/worker/*.mjs dist/worker/SHA256SUMS --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

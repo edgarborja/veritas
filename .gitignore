@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.dev-worker/
+# Library bundles and worker data are private (licensed paraphrases, Bible text, review records).
+*.jsonl
+bundle/
+bundles/
+library/

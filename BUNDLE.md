@@ -1,0 +1,58 @@
+# Library bundle format (`veritas-library-1`)
+
+A bundle is a directory produced by an analysis pipeline and imported into a worker with `veritas library import <dir>`.
+The worker validates it and refuses it whole if anything is malformed. Bundles are private data: do not commit them.
+
+```
+<dir>/library.json
+<dir>/books/<source_id>.json     one per source with has_report: true
+```
+
+Identifiers (`bundle_id`, source ids, claim ids) match `^[A-Za-z0-9_-]{1,64}$`. Each file is at most 2 MB.
+Unknown fields are kept and ignored. Text fields are shown as plain text, never as HTML.
+
+## library.json
+
+| Field | Type | Notes |
+|---|---|---|
+| `format` | `"veritas-library-1"` | required |
+| `bundle_id` | id | required; a content hash is a good choice |
+| `name` | string | shown as the page title |
+| `generated_at` | ISO time | |
+| `notice` | string | shown in a banner (e.g. a confidentiality notice) |
+| `framework` | object | required; labels for everything below |
+| `sources` | list | required; one row per registered source |
+
+### framework
+
+Everything the viewer labels comes from here, so Veritas carries no fixed theology or rubric.
+
+| Field | Shape |
+|---|---|
+| `name`, `disclaimer`, `authority`, `policy_version` | strings |
+| `rubric` | `[{ id, label, weight }]` |
+| `evidence_classes` | `[{ id, label }]` |
+| `conflict_classes` | `[{ id, label, tone }]`, tone one of `red amber blue grey green`; id `none` means no conflict |
+| `error_codes`, `argument_validity`, `bands`, `states` | `[{ id, label }]` |
+| `decisions` | `[{ id, label }]` for the ids the worker accepts (`agree disagree revise defer request_more_review`) |
+
+### source row
+
+`{ id, title, authors[], year, language, state, group: {id, role}|null, has_report, claims, conflicts: {class: n},
+score, score_status, relevance, depth, target_hash? }`
+
+## books/<id>.json
+
+| Field | Notes |
+|---|---|
+| `id` | must equal the file name and the source row |
+| `target_hash` | required; identifies this exact report version. Review decisions bind to it. |
+| `report` | `{ summary, thesis, method, contributions[], strengths[], weaknesses[], critical_warnings[], limitations[], proposed_use, conditions }` |
+| `rubric` | `[{ id, rating (0–4 or null), positive, negative, claim_ids[] }]` |
+| `score`, `rated_weight`, `score_status`, `relevance`, `depth`, `policy_version`, `publisher`, `coverage` | |
+| `conflicts` | `[{ claim_id, class, statement, status_note, evidence_class, errors[], location, target_hash, passages: [{ ref, start, end, relation, explanation, verses: [{ n, text, in_range }] }] }]` |
+| `claims` | `[{ id, statement, speaker, stance, importance, claim_type, location, evidence_class, review_status, argument_validity, conflict_class, treatment, narrowed, rationale, dissent, errors[], target_hash }]` |
+
+`location` is `{ printed_page, pdf_page, epub_location }` (any may be null). `errors[]` items are `{ code, severity, status }`.
+
+When a new bundle changes a report's or claim's `target_hash`, earlier decisions on it are shown as stale.

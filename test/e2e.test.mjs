@@ -1,0 +1,239 @@
+// End-to-end: a real worker and a real client talking through a local relay.
+// No internet needed.   npm test
+
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import { startRelay } from "../scripts/dev-relay.mjs";
+import { WorkerClient, newPool } from "../shared/client.js";
+import { seal } from "../shared/channel.js";
+import { KIND_REQUEST, KIND_RESPONSE, LIMITS, buildRequest, nowSec } from "../shared/protocol.js";
+import { buildPairingUrl, parsePairingUrl } from "../shared/pairing.js";
+import { Store } from "../worker/src/config.js";
+import { createHandlers } from "../worker/src/handlers.js";
+import { Ledger } from "../worker/src/ledger.js";
+import { Library, validateBundle } from "../worker/src/library.js";
+import { startWorker } from "../worker/src/worker.js";
+import { makeBundle } from "./fixtures/make-bundle.mjs";
+
+let relay, store, worker, home, library;
+const pools = [];
+const clients = [];
+
+function newClient(sk = generateSecretKey()) {
+  const pool = newPool();
+  pools.push(pool);
+  const client = new WorkerClient({ sk, workerPubkey: worker.pubkey, relays: [relay.url], pool });
+  client.start();
+  clients.push(client);
+  return client;
+}
+const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms));
+const responsesTo = (pubkey) => relay.seen.filter((e) => e.kind === KIND_RESPONSE && e.tags.some((t) => t[1] === pubkey));
+
+before(async () => {
+  relay = await startRelay();
+  home = mkdtempSync(join(tmpdir(), "veritas-test-"));
+  store = new Store(home);
+  store.init({ relays: [relay.url], publicStatus: true, name: "Test Worker" });
+  library = new Library(store);
+  library.import(makeBundle(join(home, "incoming"), { padding: 30 }));
+  const handlers = createHandlers({ library, ledger: new Ledger(store) });
+  const pool = newPool();
+  pools.push(pool);
+  worker = startWorker({ store, pool, handlers: { ...handlers, boom: async () => { throw new Error("secret path /etc/x"); }, big: async () => ({ blob: "x".repeat(70_000) }) } });
+  await settle(300);
+});
+
+after(async () => {
+  for (const c of clients) c.close();
+  worker.stop();
+  for (const p of pools) p.destroy?.();
+  await relay.close();
+  rmSync(home, { recursive: true, force: true });
+});
+
+test("a stranger gets no answer at all", async () => {
+  const client = newClient();
+  await assert.rejects(client.call("info", undefined, { timeoutMs: 600 }), { code: "timeout" });
+  assert.equal(responsesTo(client.pubkey).length, 0, "the worker published nothing");
+});
+
+test("a wrong invite is denied and a request without invite is left pending", async () => {
+  const client = newClient();
+  assert.deepEqual(await client.call("pair", { invite: "A".repeat(32) }), { status: "denied" });
+  assert.deepEqual(await client.call("pair", { label: "Anna's phone" }), { status: "pending" });
+  assert.equal(store.config.access.pending.at(-1).label, "Anna's phone");
+  await assert.rejects(client.call("info", undefined, { timeoutMs: 600 }), { code: "timeout" });
+});
+
+test("an invite grants access once", async () => {
+  const token = store.createInvite({ label: "laptop" });
+  const first = newClient();
+  assert.deepEqual(await first.call("pair", { invite: token }), { status: "approved" });
+  const info = await first.call("info");
+  assert.equal(info.name, "Test Worker");
+  assert.equal(info.role, "reviewer", "an invite grants the reviewer role by default");
+  assert.ok(info.methods.includes("review.submit"));
+  assert.equal(info.library.bundle_id, "VLB-test0000000001");
+
+  const second = newClient();
+  assert.deepEqual(await second.call("pair", { invite: token }), { status: "denied" }, "the invite was consumed");
+});
+
+test("approving from the command line reaches the running worker", async () => {
+  const client = newClient();
+  await client.call("pair", {});
+  new Store(home).addUser(client.pubkey, "approved by hand"); // what `users approve` does, from another process
+  await settle(50);
+  const info = await client.call("info");
+  assert.equal(info.app, "veritas");
+  assert.equal(info.role, "reader", "a key approved by hand is a reader");
+});
+
+test("errors are specific for the caller and never leak internals", async () => {
+  const sk = generateSecretKey();
+  store.addUser(getPublicKey(sk), "tester", "owner");
+  const client = newClient(sk);
+  await assert.rejects(client.call("nope"), { code: "unknown_method" });
+  await assert.rejects(client.call("library.list", { offset: -1 }), { code: "invalid_request" });
+  await assert.rejects(client.call("boom"), (err) => err.code === "internal" && !err.message.includes("/etc"));
+  await assert.rejects(client.call("big"), { code: "too_large" });
+});
+
+test("a replayed request is not run twice, and an expired or misaddressed one is ignored", async () => {
+  const sk = generateSecretKey();
+  const pubkey = getPublicKey(sk);
+  store.addUser(pubkey, "replayer");
+  const client = newClient(sk);
+  await client.call("info");
+  await settle();
+  const request = relay.seen.findLast((e) => e.kind === KIND_REQUEST && e.pubkey === pubkey);
+  const before = responsesTo(pubkey).length;
+  relay.replay(request);
+  await settle(300);
+  assert.equal(responsesTo(pubkey).length, before, "no second response");
+
+  // Expired inside the envelope: answered with an error, handler not run.
+  const expired = { ...buildRequest("info"), exp: nowSec() - 1 };
+  await pools[0].publish([relay.url], seal({ kind: KIND_REQUEST, sk, to: worker.pubkey, message: expired }))[0];
+  // Encrypted to the worker but tagged for someone else: dropped.
+  const other = getPublicKey(generateSecretKey());
+  const stray = seal({ kind: KIND_REQUEST, sk, to: other, message: buildRequest("info") });
+  relay.replay({ ...stray });
+  await settle(300);
+  assert.equal(responsesTo(pubkey).length, before + 1, "only the expired request got an (error) response");
+});
+
+test("an oversized request is refused before it is sent", () => {
+  const sk = generateSecretKey();
+  assert.throws(
+    () => seal({ kind: KIND_REQUEST, sk, to: worker.pubkey, message: buildRequest("library.list", { q: "x".repeat(LIMITS.maxPlaintextBytes) }) }),
+    { code: "too_large" },
+  );
+});
+
+test("the public heartbeat can be read without asking the worker", async () => {
+  const client = newClient();
+  const status = await client.lastStatus({ maxWaitMs: 1000 });
+  assert.equal(status.name, "Test Worker");
+  assert.ok(Date.now() - status.at < 60_000);
+});
+
+test("pairing links round-trip and reject unsafe input", () => {
+  const info = { workerPubkey: worker.pubkey, relays: ["wss://a.example", "wss://b.example"], name: "Home", invite: "t".repeat(32) };
+  const url = buildPairingUrl("https://user.github.io/app/", info);
+  assert.ok(url.includes("#invite="), "the invite is in the fragment");
+  assert.ok(!new URL(url).search.includes("invite"), "and not in the query string");
+  assert.deepEqual(parsePairingUrl(url), info);
+
+  const plain = `https://x.example/?worker=${worker.pubkey}&relay=ws://192.168.1.1:8080`;
+  assert.deepEqual(parsePairingUrl(plain).relays, ["wss://nos.lol", "wss://relay.damus.io", "wss://relay.primal.net"], "ws:// is dropped");
+  assert.deepEqual(parsePairingUrl(plain, { allowInsecureRelays: true }).relays, ["ws://192.168.1.1:8080"]);
+  assert.equal(parsePairingUrl("https://x.example/?worker=nonsense"), null);
+});
+
+// ---------------------------------------------------------------- Veritas methods
+
+function userWithRole(role) {
+  const sk = generateSecretKey();
+  store.addUser(getPublicKey(sk), `${role} test`, role);
+  return newClient(sk);
+}
+
+test("a reader can browse the library, a book, and paged conflicts and claims", async () => {
+  const reader = userWithRole("reader");
+  const summary = await reader.call("library.summary");
+  assert.equal(summary.reports, 1);
+  assert.equal(summary.pending, 1);
+  assert.equal(summary.conflicts.contradiction, 1);
+  const list = await reader.call("library.list", { only_reports: true });
+  assert.deepEqual(list.items.map((s) => s.id), ["S-test-a"]);
+  assert.equal((await reader.call("library.list", { q: "autora" })).items[0].id, "S-test-b", "search ignores accents and case");
+  const book = await reader.call("book.get", { id: "S-test-a" });
+  assert.equal(book.counts.claims, 32);
+  assert.equal(book.claims, undefined, "claims are paged separately");
+  const conflicts = await reader.call("book.conflicts", { id: "S-test-a" });
+  assert.equal(conflicts.items[0].passages[0].verses[0].text, "Texto de versículo de prueba.");
+  // 32 claims of ~3 KB do not fit in one message: they come in pages.
+  let page = await reader.call("book.claims", { id: "S-test-a" });
+  const got = [...page.items];
+  assert.ok(page.next !== null && page.items.length < 32);
+  while (page.next !== null) {
+    page = await reader.call("book.claims", { id: "S-test-a", offset: page.next });
+    got.push(...page.items);
+  }
+  assert.equal(got.length, 32);
+  await assert.rejects(reader.call("book.get", { id: "S-test-b" }), { code: "not_found" });
+  await assert.rejects(reader.call("book.get", { id: "../library.json" }), { code: "invalid_request" });
+});
+
+test("a reader cannot record decisions; a reviewer can, bound to the version they saw", async () => {
+  const reader = userWithRole("reader");
+  const decision = { book: "S-test-a", target_type: "claim", target_id: "C01", target_hash: "h-claim-1", decision: "agree" };
+  await assert.rejects(reader.call("review.submit", decision), { code: "forbidden" });
+  assert.ok(!(await reader.call("info")).methods.includes("review.submit"), "info lists only what the role may call");
+
+  const reviewer = userWithRole("reviewer");
+  const saved = await reviewer.call("review.submit", decision);
+  assert.equal(saved.reviewer.role, "reviewer");
+  assert.equal(saved.final, false);
+  await assert.rejects(reviewer.call("review.submit", { ...decision, target_hash: "old" }), { code: "stale" });
+  await assert.rejects(reviewer.call("review.submit", { ...decision, decision: "disagree" }), { code: "invalid_request" }, "disagreeing needs a comment");
+  await assert.rejects(reviewer.call("review.submit", { ...decision, decision: "approve" }), { code: "invalid_request" });
+  await assert.rejects(reviewer.call("review.submit", { ...decision, target_id: "C99" }), { code: "not_found" });
+
+  const owner = userWithRole("owner");
+  const final = await owner.call("review.submit", { ...decision, decision: "disagree", comment: "Motivo de prueba." });
+  assert.equal(final.final, true, "the owner's decision is the final one");
+  const listed = await reader.call("review.list", { book: "S-test-a" });
+  assert.equal(listed.decisions.length, 2);
+  assert.ok(listed.decisions.every((d) => d.stale === false));
+});
+
+test("a new bundle that changes a claim makes earlier decisions on it stale", async () => {
+  const reviewer = userWithRole("reviewer");
+  await reviewer.call("review.submit", { book: "S-test-a", target_type: "book", target_id: "S-test-a", target_hash: "h-book-1", decision: "defer" });
+  new Library(new Store(home)).import(makeBundle(join(home, "incoming2"), { bundleId: "VLB-test0000000002", claimHash: "h-claim-1-v2", padding: 30 }));
+  await settle(50);
+  const { decisions } = await reviewer.call("review.list", { book: "S-test-a" });
+  assert.ok(decisions.filter((d) => d.target_type === "claim").every((d) => d.stale), "claim decisions are stale");
+  assert.ok(decisions.filter((d) => d.target_type === "book").every((d) => !d.stale), "the unchanged book decision is not");
+  assert.equal((await reviewer.call("info")).library.bundle_id, "VLB-test0000000002");
+});
+
+test("an agent key cannot read the library", async () => {
+  const agent = userWithRole("agent");
+  await assert.rejects(agent.call("library.list"), { code: "forbidden" });
+  assert.deepEqual((await agent.call("info")).methods, ["info"]);
+});
+
+test("a malformed bundle is refused whole", () => {
+  const dir = makeBundle(join(home, "broken"), { bundleId: "bad id with spaces" });
+  assert.throws(() => validateBundle(dir), /bundle_id/);
+  assert.throws(() => new Library(store).import(dir));
+  assert.equal(new Library(store).currentId, "VLB-test0000000002", "the current library is unchanged");
+});
