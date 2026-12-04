@@ -1,10 +1,12 @@
-// Biblioteca: a list, a search box and three tabs. No table, no filters, no scores.
+// Biblioteca: a grid of book cards, a search box and three tabs. No table, no filters, no scores.
+// Each card: the cover (or a plain tile), title, author, and a few indicators drawn as small bars and dots.
 // Books of lower relevance and books not yet analysed are gathered at the end, folded.
 //
 // Requests: one page of `library.list` per screenful. What was already fetched for a tab, a search or an order
 // is kept while the page is open, so going back to a tab costs nothing; it is forgotten when a decision is saved.
 
 import { totalObservations } from "../copy.js";
+import { coverStore } from "../covers.js";
 import { append, clear, dotted, h, icon, n, titleLang } from "../dom.js";
 import { announce, emptyState, markNav, problem, skeleton } from "../shell.js";
 
@@ -24,15 +26,16 @@ export function library(app, view, flagSlug) {
   markNav("library");
   view.el.className = "page wide";
   const flagged = FLAGS[flagSlug];
+  app.covers ??= coverStore(app);
   const decides = app.role !== "reader";
   const state = (app.libraryState ??= { tab: decides ? "pending" : "all", q: "", sort: "next" });
   const cache = (app.libraryCache ??= new Map());
   app.lastList = flagged ? `#/biblioteca/${flagSlug}` : "#/biblioteca";
 
   const heading = h("h1", {}, flagged ? flagged.title : "Biblioteca");
-  const list = h("ul", { class: "books" });
-  const lower = h("ul", { class: "books" });
-  const unanalysed = h("ul", { class: "books" });
+  const list = h("ul", { class: "cards" });
+  const lower = h("ul", { class: "cards" });
+  const unanalysed = h("ul", { class: "cards" });
   const fold = (ul) => h("details", { class: "fold", hidden: true }, h("summary", {}, h("span", {}), icon("down", 20)), ul);
   const lowerBox = fold(lower);
   const unanalysedBox = fold(unanalysed);
@@ -48,12 +51,11 @@ export function library(app, view, flagSlug) {
   let barren = 0; // pages in a row that added nothing to the visible list (everything went to a folded group)
 
   const folds = () => !flagged && !state.q && state.tab !== "done" && state.sort === "next";
-  const hideFlag = flagged?.flag === "contradiction";
   const hideState = () => (flagged ? null : decides ? state.tab : "reader");
 
   function place(row) {
     const target = !folds() ? list : !row.has_report ? unanalysed : row.relevance === "low" ? lower : list;
-    target.append(bookRow(app, row, { hideFlag, hideState: hideState(), showScore: state.sort === "score" }));
+    target.append(bookCard(app, row, { hideState: hideState(), showScore: state.sort === "score", watch: coverWatch }));
     return target === list;
   }
   function paintFolds() {
@@ -140,6 +142,10 @@ export function library(app, view, flagSlug) {
 
   const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && more(), { rootMargin: "300px" });
   observer.observe(sentinel);
+  // Covers are asked for when their card is about to come into view, and not at all for cards the reader never reaches.
+  const coverWatch = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) (coverWatch.unobserve(e.target), e.target.__cover?.());
+  }, { rootMargin: "200px" });
 
   // ---- controls
   const search = h("input", { type: "search", id: "q", placeholder: "Buscar por título o autor", value: state.q, autocomplete: "off", "aria-label": "Buscar por título o autor" });
@@ -155,6 +161,7 @@ export function library(app, view, flagSlug) {
   });
   view.onLeave(() => {
     observer.disconnect();
+    coverWatch.disconnect();
     clearTimeout(typing);
   });
   const order = h("span", { class: "list-order" });
@@ -188,6 +195,7 @@ export function library(app, view, flagSlug) {
     heading,
     flagged ? null : h("div", { class: "list-tools" }, h("div", { class: "search" }, icon("search", 18), search), decides ? tabs : null),
     h("div", { class: "list-sub" }, h("span", { class: "list-about" }, count, flagged ? null : order), flagged ? null : sortBtn),
+    legend(),
     list,
     status,
     sentinel,
@@ -203,19 +211,7 @@ export function library(app, view, flagSlug) {
  * shown only when it adds something to the tab being looked at.
  */
 export function bookRow(app, row, { hideFlag = false, hideState = null, showScore = false } = {}) {
-  const m = row.mine;
-  const total = m?.observations ?? totalObservations(row.conflicts);
-  let state = null, cls = "";
-  if (!row.has_report) [state, cls] = ["Sin analizar", "muted"];
-  else if (hideState === "reader" || !m) state = total ? n(total, "observación", "observaciones") : "Sin observaciones";
-  else if (m.stale > 0 || m.report_stale) [state, cls] = ["Hay cambios que revisar", "changed"];
-  else if (m.status === "in_progress") [state, cls] = [total ? dotted(`En curso · ${m.decided} de ${total}`, m.deferred ? `${m.deferred} para después` : null) : "En curso", "going"];
-  else if (m.status === "done") [state, cls] = hideState === "done" ? [null, ""] : ["Revisado", "done"];
-  else state = hideState === "pending" ? null : "Por revisar";
-
-  // Only the owner receives the number, and only sees it where they asked for it. It is the AI's draft, not a verdict.
-  if (showScore && row.has_report) [state, cls] = [typeof row.score === "number" ? `${Math.round(row.score)} de 100 · borrador` : "Sin valoración", "score"];
-
+  const [state, cls] = stateOf(row, { hideState, showScore });
   const contradictions = row.conflicts?.contradiction ?? 0;
   const flag = contradictions > 0 && !hideFlag ? h("span", { class: "flag" }, h("span", { class: "type-dot tone-red", "aria-hidden": "true" }), app.vocab.classCounts({ contradiction: contradictions })[0]) : null;
   const about = dotted((row.authors ?? []).join(", "), row.year, row.group?.role === "secondary" ? "otra edición" : null);
@@ -229,4 +225,143 @@ export function bookRow(app, row, { hideFlag = false, hideState = null, showScor
     state ? h("span", { class: `book-state ${cls}` }, cls === "done" ? icon("check", 16) : cls === "changed" ? icon("refresh", 16) : null, state) : null,
   ];
   return h("li", {}, row.has_report ? h("a", { class: "book", href: `#/libro/${row.id}` }, inner) : h("div", { class: "book off" }, inner));
+}
+
+/** My state for a book, as words and a class: what the row or card says about my review of it. */
+function stateOf(row, { hideState = null, showScore = false } = {}) {
+  const m = row.mine;
+  const total = m?.observations ?? totalObservations(row.conflicts);
+  let state = null, cls = "";
+  if (!row.has_report) [state, cls] = ["Sin analizar", "muted"];
+  else if (hideState === "reader" || !m) state = total ? n(total, "observación", "observaciones") : "Sin observaciones";
+  else if (m.stale > 0 || m.report_stale) [state, cls] = ["Hay cambios que revisar", "changed"];
+  else if (m.status === "in_progress") [state, cls] = [total ? dotted(`En curso · ${m.decided} de ${total}`, m.deferred ? `${m.deferred} para después` : null) : "En curso", "going"];
+  else if (m.status === "done") [state, cls] = hideState === "done" ? [null, ""] : ["Revisado", "done"];
+  else state = hideState === "pending" ? null : "Por revisar";
+  // Only the owner receives the number, and only sees it where they asked for it. It is the AI's draft, not a verdict.
+  if (showScore && row.has_report) [state, cls] = [typeof row.score === "number" ? `${Math.round(row.score)} de 100 · borrador` : "Sin valoración", "score"];
+  return [state, cls];
+}
+
+// ---------------------------------------------------------------- cards
+
+// Biblical support of the book's evaluated claims, in four plain groups (T-classes, see the framework).
+const SUPPORT = [
+  { id: "clear", ids: ["T1", "T2"], label: "claro", long: "dicho o desprendido claramente de la Escritura" },
+  { id: "reasonable", ids: ["T3"], label: "inferencia razonable", long: "inferencia razonable" },
+  { id: "disputed", ids: ["T4"], label: "en disputa", long: "interpretación en disputa" },
+  { id: "weak", ids: ["T5", "T6"], label: "débil", long: "especulativo o incompatible con el texto" },
+  { id: "open", ids: ["unresolved"], label: "sin clasificar", long: "sin clasificar" },
+];
+const STRENGTH = [
+  { id: "sound", ids: ["sound"], label: "sólido", long: "argumento sólido" },
+  { id: "qualified", ids: ["sound_with_qualifications"], label: "con matices", long: "sólido con matices" },
+  { id: "defective", ids: ["defective"], label: "defectuoso", long: "argumento defectuoso" },
+  { id: "open", ids: ["indeterminate", "unknown"], label: "sin determinar", long: "no se pudo determinar" },
+];
+const OBS = [
+  ["contradiction", "contradicción", "contradicciones"],
+  ["tension", "tensión", "tensiones"],
+  ["disputed", "en disputa", "en disputa"],
+  ["insufficient_support", "poco respaldo", "poco respaldo"],
+];
+const RELEVANCE = { very_high: 4, high: 3, moderate: 2, low: 1 };
+const pct = (x, total) => (total ? Math.round((100 * x) / total) : 0);
+
+/** A thin bar split by group, with a one-line reading under it. Nothing when there is nothing to count. */
+function meter(title, counts, groups, lead, leadLabel) {
+  const parts = groups.map((g) => ({ ...g, n: g.ids.reduce((a, id) => a + (counts?.[id] ?? 0), 0) })).filter((g) => g.n);
+  const total = parts.reduce((a, g) => a + g.n, 0);
+  if (!total) return null;
+  const said = parts.map((g) => `${pct(g.n, total)} % ${g.long}`).join("; ");
+  const led = parts.filter((g) => lead.includes(g.id)).reduce((a, g) => a + g.n, 0);
+  return h(
+    "div",
+    { class: "gauge" },
+    h("div", { class: "gauge-head" }, h("span", { class: "gauge-title" }, title), h("span", { class: "gauge-lead" }, led ? `${pct(led, total)} % ${leadLabel}` : "")),
+    h("div", { class: "gauge-bar", role: "img", "aria-label": `${title}: ${said}.`, title: said }, parts.map((g) => {
+      const seg = h("span", { class: `seg seg-${g.id}` });
+      seg.style.flexGrow = String(g.n); // through the CSSOM: the page's CSP refuses style attributes
+      return seg;
+    })),
+  );
+}
+
+/** What the colours of the card bars mean, said once above the grid. */
+function legend() {
+  const key = (cls, text) => h("li", {}, h("span", { class: `swatch-sm seg-${cls}`, "aria-hidden": "true" }), text);
+  return h(
+    "details",
+    { class: "card-legend" },
+    h("summary", {}, "Cómo leer las tarjetas"),
+    h("p", {}, "Cada barra reparte las afirmaciones del libro que la IA evaluó (borrador, sin aprobar). «Respaldo bíblico»: cuánto se apoya cada afirmación en la Escritura. «Argumentos»: si el razonamiento del autor se sostiene."),
+    h("ul", { class: "plain legend-keys" },
+      key("clear", "claro · sólido"),
+      key("reasonable", "inferencia razonable · sólido con matices"),
+      key("disputed", "interpretación en disputa"),
+      key("weak", "débil o incompatible · defectuoso"),
+      key("open", "sin clasificar o sin determinar")),
+    h("p", {}, "Los puntos de color cuentan las observaciones por tipo; los puntos azules de la carátula, la relevancia para el tema."),
+  );
+}
+
+/** A plain tile in place of a missing cover: the title's initials on a colour chosen from the author's name. */
+function tile(row) {
+  const words = String(row.title ?? "").replace(/[«»"“”¿?¡!.,:;()]/g, " ").split(/\s+/).filter((w) => w.length > 2);
+  const initials = (words.slice(0, 2).map((w) => w[0]).join("") || "·").toUpperCase();
+  let hash = 0;
+  for (const ch of (row.authors ?? []).join(",") || row.id) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return h("div", { class: `cover-tile tint-${hash % 6}`, "aria-hidden": "true" }, h("span", {}, initials));
+}
+
+/**
+ * One book as a card: cover, title, author, and at a glance the claims' biblical support, the observations by type,
+ * the book's relevance to the theme and my state. Every graphic has its numbers in words for screen readers.
+ */
+export function bookCard(app, row, { hideState = null, showScore = false, watch = null } = {}) {
+  const g = row.glance;
+  const [state, cls] = stateOf(row, { hideState, showScore });
+  const about = dotted((row.authors ?? []).join(", "), row.year, row.group?.role === "secondary" ? "otra edición" : null);
+
+  const cover = h("div", { class: "card-cover" }, tile(row));
+  if (row.cover) {
+    const fetchCover = () =>
+      app.covers.get(row, () => cover.isConnected).then((url) => {
+        if (!url) return;
+        const img = h("img", { src: url, alt: "", decoding: "async" });
+        img.onload = () => cover.classList.add("has-img");
+        cover.prepend(img);
+      });
+    cover.__cover = fetchCover;
+    if (watch) watch.observe(cover);
+    else fetchCover();
+  }
+  const rel = RELEVANCE[row.relevance];
+  if (rel)
+    cover.append(
+      h("span", { class: `badge relevance r${rel}`, title: `Relevancia para el tema: ${app.vocab.label("bands", row.relevance)}` },
+        h("span", { class: "rel-dots", "aria-hidden": "true" }, [1, 2, 3, 4].map((i) => h("i", { class: i <= rel ? "on" : "" }))),
+        h("span", {}, `Relevancia ${app.vocab.label("bands", row.relevance)}`)),
+    );
+  if (g?.full_reading) cover.append(h("span", { class: "badge full" }, "Libro completo"));
+
+  const obs = OBS.filter(([id]) => row.conflicts?.[id]).map(([id, one, many]) =>
+    h("li", { class: `chip tone-${app.vocab.tone(id)}` }, h("span", { class: "type-dot", "aria-hidden": "true" }), `${row.conflicts[id]} ${row.conflicts[id] === 1 ? one : many}`),
+  );
+  const body = h(
+    "div",
+    { class: "card-body" },
+    h("span", { class: "card-title", lang: titleLang(row) }, row.title ?? "Sin título"),
+    about ? h("span", { class: "card-about" }, about) : null,
+    row.has_report && g
+      ? [
+          meter("Respaldo bíblico", g.evidence_classes, SUPPORT, ["clear"], "claro"),
+          meter("Argumentos", g.argument_validity, STRENGTH, ["sound", "qualified"], "sólidos"),
+          obs.length ? h("ul", { class: "chips", "aria-label": "Observaciones de la IA" }, obs) : h("p", { class: "chips-none" }, "Sin observaciones"),
+        ]
+      : null,
+    state ? h("span", { class: `card-state book-state ${cls}` }, cls === "done" ? icon("check", 16) : cls === "changed" ? icon("refresh", 16) : null, state) : null,
+  );
+  const inner = [cover, body];
+  return h("li", { class: "card" }, row.has_report ? h("a", { class: "card-link", href: `#/libro/${row.id}` }, inner) : h("div", { class: "card-link off" }, inner));
 }

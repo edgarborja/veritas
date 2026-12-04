@@ -6,6 +6,7 @@ The worker validates it and refuses it whole if anything is malformed. Bundles a
 ```
 <dir>/library.json
 <dir>/books/<source_id>.json     one per source with has_report: true
+<dir>/covers/<source_id>.jpg     optional cover thumbnail, for sources whose row has `cover`
 ```
 
 Identifiers (`bundle_id`, source ids, claim ids) match `^[A-Za-z0-9_-]{1,64}$`. Each file is at most 2 MB.
@@ -46,6 +47,10 @@ Everything the viewer labels comes from here, so Veritas carries no fixed theolo
 
 `{ id, title, original_title?, title_source?, authors[], year, language, state, group: {id, role}|null, has_report, claims, conflicts: {class: n},
 score, score_status, relevance, depth, target_hash? }`
+
+`cover` (optional, on a source row): the first 16 or more hex digits of the SHA-256 of `covers/<id>.jpg`, a JPEG of at
+most 13,000 bytes (it is sent base64 in one message by `book.cover`). Import refuses a bundle whose cover is missing,
+too large, not a JPEG or does not match its hash. The viewer shows a plain tile when there is no cover.
 
 ## books/<id>.json
 

@@ -193,7 +193,7 @@ export function createHandlers({ library, ledger }) {
   function rowsWithProgress(lib, pubkey) {
     const latest = latestAll();
     const targets = library.targets();
-    return { latest, targets, rows: lib.sources.map((s) => ({ ...s, mine: progress(s.id, pubkey, latest, targets) })) };
+    return { latest, targets, rows: lib.sources.map((s) => ({ ...s, glance: targets.get(s.id)?.glance ?? null, mine: progress(s.id, pubkey, latest, targets) })) };
   }
 
   const methods = {
@@ -320,6 +320,14 @@ export function createHandlers({ library, ledger }) {
         return { source: source && (({ score, ...x }) => x)(source), ...head };
       }
       return { source, ...head };
+    },
+
+    /** A cover thumbnail, one per message; `cover` is its hash, so the viewer may keep it as long as the hash holds. */
+    async "book.cover"(p) {
+      needLib();
+      const c = library.cover(p.id);
+      if (!c) throw new RpcError("not_found", "no cover for this book");
+      return c;
     },
 
     async "book.details"(p) {

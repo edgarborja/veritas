@@ -18,7 +18,7 @@ import { createHandlers } from "../worker/src/handlers.js";
 import { Ledger } from "../worker/src/ledger.js";
 import { Library, splitBook, validateBundle } from "../worker/src/library.js";
 import { startWorker } from "../worker/src/worker.js";
-import { makeBundle } from "./fixtures/make-bundle.mjs";
+import { FAKE_JPEG, makeBundle } from "./fixtures/make-bundle.mjs";
 
 let relay, store, worker, home, library;
 const pools = [];
@@ -383,6 +383,35 @@ test("a long report is split: a small header with the totals, the rest paged in 
   const parts = details.filter((d) => d.kind === "report").map((d) => d.key).sort();
   assert.deepEqual(parts, ["contributions", "limitations", "method", "strengths", "weaknesses"]);
   assert.equal(details.filter((d) => d.kind === "rubric").length, 8, "every rating's reasons are there");
+});
+
+test("library rows carry the card indicators; covers are checked on import and served one per message", async () => {
+  const reader = userWithRole("reader");
+  const rows = (await reader.call("library.list", { sort: "title" })).items;
+  const a = rows.find((r) => r.id === "S-test-a");
+  assert.equal(a.glance.claims, 32);
+  assert.equal(typeof a.glance.evidence_classes, "object");
+  assert.equal(a.glance.full_reading, false);
+  assert.equal(rows.find((r) => r.id === "S-test-b").glance, null, "a book without a report has nothing to show");
+  await assert.rejects(reader.call("book.cover", { id: "S-test-a" }), { code: "not_found" }, "this bundle has no covers");
+
+  // A bundle with a cover: imported, then served as base64 with its hash.
+  const dir = makeBundle(join(home, "with-cover"), { bundleId: "VLB-withcover00001", cover: true });
+  validateBundle(dir);
+  const lib = new Library({ home: join(home, "cover-home"), config: {}, update(fn) { fn(this.config); } });
+  lib.import(dir);
+  const c = lib.cover("S-test-a");
+  assert.equal(c.mime, "image/jpeg");
+  assert.deepEqual(Buffer.from(c.data, "base64"), FAKE_JPEG);
+  assert.equal(lib.cover("S-test-b"), null);
+
+  // Fails closed: a cover that does not match its hash, or is not a JPEG, refuses the whole bundle.
+  writeFileSync(join(dir, "covers", "S-test-a.jpg"), Buffer.concat([FAKE_JPEG, Buffer.from("x")]));
+  assert.throws(() => validateBundle(dir), /cover hash differs/);
+  writeFileSync(join(dir, "covers", "S-test-a.jpg"), Buffer.from("GIF89a"));
+  assert.throws(() => validateBundle(dir), /not a JPEG/);
+  writeFileSync(join(dir, "covers", "S-test-a.jpg"), Buffer.alloc(14_000, 0xff));
+  assert.throws(() => validateBundle(dir), /at most 13000/);
 });
 
 test("book.details pages the rest of the report", async () => {

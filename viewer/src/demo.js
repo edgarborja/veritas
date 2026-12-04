@@ -174,7 +174,13 @@ export function createDemo(search) {
     };
     if (b.original_title) Object.assign(r, { original_title: b.original_title, title_source: b.title_source });
     if (b.other_editions) r.other_editions = b.other_editions;
-    if (b.obs) r.target_hash = hash(b.id, b.id);
+    if (b.obs) {
+      r.target_hash = hash(b.id, b.id);
+      // Like the real worker: what a library card shows without opening the book.
+      const all = claims(b);
+      const tally = (key, none) => all.reduce((o, c) => ((o[c[key] ?? none] = (o[c[key] ?? none] ?? 0) + 1), o), {});
+      r.glance = { claims: all.length, evidence_classes: tally("evidence_class", "unresolved"), argument_validity: tally("argument_validity", "unknown"), full_reading: false };
+    }
     if (me.role === "owner" && b.obs) Object.assign(r, { score: b.score, score_status: "draft" });
     return r;
   }

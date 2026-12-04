@@ -431,6 +431,62 @@ input:focus-visible, textarea:focus-visible { outline-offset: 0; border-radius: 
 .book.off { color: var(--ink-2); }
 .book.off .book-title { font-weight: 500; color: var(--ink-2); }
 .fold .books { margin-top: 0; }
+/* Biblioteca en tarjetas: 4 por fila en pantalla ancha, menos según el ancho, 1 en el teléfono. */
+.cards { list-style: none; padding: 0; margin: var(--s4) 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(max(208px, calc((100% - 3 * var(--s5)) / 4)), 1fr)); gap: var(--s5); }
+.fold .cards { margin: var(--s4) 0 var(--s4); }
+.card { min-width: 0; }
+.card-legend { margin-top: var(--s3); font: var(--t-small) / 1.5 var(--font-ui); color: var(--ink-2); }
+.card-legend summary { cursor: pointer; color: var(--accent); width: max-content; }
+.card-legend p { margin-top: var(--s2); max-width: 70ch; }
+.legend-keys { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: var(--s2); }
+.legend-keys li { padding-left: 0; display: inline-flex; align-items: center; gap: 6px; }
+.legend-keys li::before { content: none; }
+.swatch-sm { width: 18px; height: 8px; border-radius: 3px; display: inline-block; }
+.card-link, .card-link:hover { text-decoration: none; }
+.card-link { display: flex; flex-direction: column; height: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); overflow: hidden; color: var(--ink); transition: box-shadow 0.15s, border-color 0.15s, transform 0.15s; }
+.card-link.off { background: var(--wash); }
+.card-link.off .card-cover { filter: grayscale(0.6); opacity: 0.85; }
+.card-cover { position: relative; aspect-ratio: 1 / 1; overflow: hidden; background: var(--wash); flex: none; }
+.card-cover img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; opacity: 0; transition: opacity 0.25s; }
+.card-cover.has-img img { opacity: 1; }
+.cover-tile { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, 0.92); font: 600 3.25rem / 1 var(--font-read); letter-spacing: 0.04em; }
+.tint-0 { background: linear-gradient(150deg, #3d5a80, #22334d); }
+.tint-1 { background: linear-gradient(150deg, #7a4e2d, #4a2f1b); }
+.tint-2 { background: linear-gradient(150deg, #4f6d4a, #2f432c); }
+.tint-3 { background: linear-gradient(150deg, #6b4a6e, #402b42); }
+.tint-4 { background: linear-gradient(150deg, #8a3b32, #55231d); }
+.tint-5 { background: linear-gradient(150deg, #5a5f66, #33373c); }
+.badge { position: absolute; z-index: 2; left: var(--s2); display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; background: rgba(255, 255, 255, 0.94); color: var(--ink); font: 600 0.75rem / 1.3 var(--font-ui); box-shadow: 0 1px 3px rgba(29, 28, 26, 0.18); }
+.badge.relevance { top: var(--s2); }
+.badge.full { bottom: var(--s2); background: rgba(29, 28, 26, 0.82); color: #fff; }
+.rel-dots { display: inline-flex; gap: 2px; }
+.rel-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
+.rel-dots i.on { background: var(--accent); }
+.card-body { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) var(--s4) var(--s4); flex: 1; min-width: 0; }
+.card-title { font: 600 1.0625rem / 1.3 var(--font-read); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.card-about { color: var(--ink-2); font-size: var(--t-small); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.gauge { font-family: var(--font-ui); margin-top: 2px; }
+.gauge-head { display: flex; justify-content: space-between; gap: var(--s2); font-size: 0.75rem; line-height: 1.4; color: var(--ink-2); }
+.gauge-lead { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gauge-bar { display: flex; gap: 2px; height: 8px; margin-top: 3px; border-radius: 4px; overflow: hidden; }
+.seg { min-width: 3px; flex-basis: 0; }
+.seg-clear, .seg-sound { background: #2e6b47; }
+.seg-reasonable, .seg-qualified { background: #86b07a; }
+.seg-disputed { background: #d29a2e; }
+.seg-weak, .seg-defective { background: #b0402c; }
+.seg-open { background: #d6cfc0; }
+.chips { list-style: none; padding: 0; margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 4px 10px; font: 0.8125rem / 1.4 var(--font-ui); color: var(--ink-2); }
+.chip { display: inline-flex; align-items: center; gap: 5px; }
+.chip.tone-red { color: var(--red); font-weight: 600; }
+.chip .type-dot { width: 8px; height: 8px; }
+.chip.tone-red .type-dot { background: var(--red); }
+.chip.tone-amber .type-dot { background: var(--amber); }
+.chip.tone-blue .type-dot { background: var(--blue); }
+.chip.tone-grey .type-dot { background: var(--grey); }
+.chips-none { font: 0.8125rem / 1.4 var(--font-ui); color: var(--ink-2); }
+.card-state { margin-top: auto; padding-top: var(--s2); justify-content: flex-start; text-align: left; white-space: normal; border-top: 1px solid var(--line); }
+.card-state.muted { color: var(--ink-2); }
+
 .fold .books li:last-child { border-bottom: 0; }
 .list-status .state { padding-top: var(--s7); }
 .list-status .skeleton { margin-top: var(--s3); gap: var(--s2); }
@@ -813,6 +869,7 @@ a.ov-row:active { background: var(--wash); }
 
 /* ------------------------------------------------------------------ pointer hover (only where a pointer can hover) */
 @media (hover: hover) {
+  a.card-link:hover { border-color: var(--line-2); box-shadow: var(--shadow-card); transform: translateY(-2px); }
   a:hover { text-decoration: underline; text-underline-offset: 3px; }
   .top nav a:hover { color: var(--ink); text-decoration: none; background: var(--wash); }
   .help-link:hover, .who:hover { background: var(--wash); color: var(--ink); }
@@ -887,6 +944,14 @@ a.ov-row:active { background: var(--wash); }
 
 /* ------------------------------------------------------------------ phone */
 @media (max-width: 599px) {
+  /* Teléfono: una tarjeta por fila, con la carátula cuadrada a un lado. */
+  .cards { grid-template-columns: 1fr; gap: var(--s3); }
+  .card-link { flex-direction: row; }
+  .card-cover { width: 112px; align-self: flex-start; }
+  .cover-tile { font-size: 2rem; }
+  .badge.relevance > span:last-child { display: none; }
+  .badge { left: 4px; padding: 2px 6px; font-size: 0.6875rem; }
+  .card-body { padding: var(--s3); }
   :root { --t-h1: 1.75rem; --t-h2: 1.3125rem; --top-h: 56px; --gutter: var(--s4); }
   .state-actions .btn { width: 100%; justify-content: center; }
   .top-in { gap: var(--s1); }
