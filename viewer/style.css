@@ -405,6 +405,9 @@ input:focus-visible, textarea:focus-visible { outline-offset: 0; border-radius: 
 .list-count { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .list-count:empty { display: none; }
 .list-sub .link { font-size: var(--t-small); margin-left: auto; }
+.list-sub .sort { display: inline-flex; align-items: center; gap: var(--s2); margin-left: auto; white-space: nowrap; }
+.sort-select { font: var(--t-small) / 1.4 var(--font-ui); color: var(--ink); min-height: 44px; padding: 0 var(--s3); border: 1px solid var(--control); border-radius: var(--r2); background: var(--surface); }
+.sort-select:focus-visible { outline-offset: 0; }
 .books { border-top: 1px solid var(--line); margin-top: var(--s2); }
 .books li { border-bottom: 1px solid var(--line); }
 .book {

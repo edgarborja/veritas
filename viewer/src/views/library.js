@@ -41,7 +41,10 @@ export function library(app, view, flagSlug) {
   const unanalysedBox = fold(unanalysed);
   const status = h("div", { class: "list-status" });
   const sentinel = h("div", { class: "sentinel", "aria-hidden": "true" });
-  const sortBtn = h("button", { class: "link sort", type: "button" });
+  const SORTS = [["next", "Recomendado"], ["relevance", "Relevancia"], ["title", "Título"]];
+  if (!SORTS.some(([id]) => id === state.sort)) state.sort = "next";
+  const sortSel = h("select", { class: "sort-select" }, SORTS.map(([id, text]) => h("option", { value: id }, text)));
+  const sortBox = h("label", { class: "sort" }, h("span", {}, "Ordenar"), sortSel);
   // Said aloud after every search or change of tab: how many books the list has.
   const count = h("span", { class: "list-count", role: "status" });
 
@@ -166,8 +169,8 @@ export function library(app, view, flagSlug) {
   });
   const order = h("span", { class: "list-order" });
   const paintSub = () => {
-    sortBtn.textContent = state.sort === "next" ? "Ordenar por título" : "Volver al orden recomendado";
-    order.textContent = state.sort === "score" ? "Por valoración orientativa de la IA (borrador), de mayor a menor." : state.sort === "next" && decides && state.tab !== "done" ? "Lo más urgente, primero." : "";
+    sortSel.value = state.sort;
+    order.textContent = state.sort === "relevance" ? "De mayor a menor relevancia para el tema." : state.sort === "next" && decides && state.tab !== "done" ? "Lo más urgente, primero." : "";
   };
   const tabs = h(
     "div",
@@ -182,8 +185,8 @@ export function library(app, view, flagSlug) {
       } }, text),
     ),
   );
-  sortBtn.onclick = () => {
-    state.sort = state.sort === "next" ? "title" : "next";
+  sortSel.onchange = () => {
+    state.sort = sortSel.value;
     paintSub();
     show();
   };
@@ -194,7 +197,7 @@ export function library(app, view, flagSlug) {
     flagged ? h("a", { class: "back", href: "#/biblioteca" }, icon("back", 18), "Toda la biblioteca") : null,
     heading,
     flagged ? null : h("div", { class: "list-tools" }, h("div", { class: "search" }, icon("search", 18), search), decides ? tabs : null),
-    h("div", { class: "list-sub" }, h("span", { class: "list-about" }, count, flagged ? null : order), flagged ? null : sortBtn),
+    h("div", { class: "list-sub" }, h("span", { class: "list-about" }, count, flagged ? null : order), flagged ? null : sortBox),
     legend(),
     list,
     status,

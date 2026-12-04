@@ -385,6 +385,15 @@ test("a long report is split: a small header with the totals, the rest paged in 
   assert.equal(details.filter((d) => d.kind === "rubric").length, 8, "every rating's reasons are there");
 });
 
+test("the library can be ordered by relevance, books with a report first", async () => {
+  const reader = userWithRole("reader");
+  const rows = (await reader.call("library.list", { sort: "relevance" })).items;
+  const RANK = { very_high: 0, high: 1, moderate: 2, low: 3 };
+  const reported = rows.filter((r) => r.has_report);
+  assert.deepEqual(rows.slice(0, reported.length).map((r) => r.id), reported.map((r) => r.id), "books with a report come first");
+  for (let i = 1; i < reported.length; i++) assert.ok((RANK[reported[i - 1].relevance] ?? 4) <= (RANK[reported[i].relevance] ?? 4), "relevance never rises down the list");
+});
+
 test("library rows carry the card indicators; covers are checked on import and served one per message", async () => {
   const reader = userWithRole("reader");
   const rows = (await reader.call("library.list", { sort: "title" })).items;

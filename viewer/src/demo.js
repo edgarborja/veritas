@@ -232,6 +232,7 @@ export function createDemo(search) {
       if (p.flag === "stale") rows = rows.filter((r) => r.mine.stale || r.mine.report_stale);
       if (p.flag === "attention") rows = rows.filter((r) => awaiting(byId(r.id)) > 0);
       if (p.sort === "score") rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+      else if (p.sort === "relevance") rows.sort((a, b) => (a.has_report === b.has_report ? (RANK[a.relevance] ?? 9) - (RANK[b.relevance] ?? 9) || norm(a.title).localeCompare(norm(b.title)) : a.has_report ? -1 : 1));
       else rows.sort(p.sort === "title" ? (a, b) => (a.has_report === b.has_report ? norm(a.title).localeCompare(norm(b.title)) : a.has_report ? -1 : 1) : nextOrder);
       return page(rows, p.offset ?? 0, 6);
     },
