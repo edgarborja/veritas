@@ -43,6 +43,20 @@ function render(app, view, box, session) {
   const fromSample = () =>
     h("p", { class: "from-sample" }, full ? "Según la lectura completa del libro. " : "Según las partes leídas. ", h("button", { class: "link", type: "button", onclick: () => (coverage.scrollIntoView({ block: "center", behavior: "smooth" }), focusText(coverage)) }, "¿Qué se leyó?"));
 
+  // ---- how many evaluated claims drew no observation: the observations are not all the book says
+  const aligned = () => {
+    const ind = b.indicators;
+    const all = ind?.claims ?? 0;
+    if (!all) return null;
+    const none = ind.conflict_classes?.none ?? 0;
+    return h(
+      "p",
+      { class: "review-aligned" },
+      icon("check", 18),
+      h("span", {}, h("strong", {}, `${none} de ${n(all, "afirmación", "afirmaciones")}`), ` sin observaciones: el análisis no encontró choque con la Escritura ${readPart}.`),
+    );
+  };
+
   // ---- the review card (the one main button of this screen)
   const card = h("aside", { class: "review-card", "aria-label": "Revisión de este libro" });
   let cardSig = "";
@@ -71,6 +85,7 @@ function render(app, view, box, session) {
         { class: "review-text" },
         h("p", { class: "review-count" }, total ? (decides && !done ? `${n(total, "observación", "observaciones")} por revisar` : n(total, "observación", "observaciones")) : `Sin observaciones ${readPart}`),
         total ? h("p", { class: "review-kinds" }, counts.map((c, k) => [k ? h("span", { class: "sep" }, " · ") : null, h("span", { class: "nowrap" }, c)])) : h("p", { class: "review-kinds" }, full ? "El análisis no señaló ninguna en todo el libro." : "El análisis no señaló ninguna. Lo que el libro dice en el resto no se evaluó."),
+        aligned(),
         decides && done ? h("p", { class: "review-done" }, icon("check", 18), "Revisado por usted") : null,
         decides && started && !done && total ? h("div", { class: "next-progress" }, h("span", {}, dotted(`Lleva ${decided} de ${total}`, deferred ? `${deferred} para después` : null)), meter(decided, total)) : null,
       ),

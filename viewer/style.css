@@ -562,6 +562,9 @@ input:focus-visible, textarea:focus-visible { outline-offset: 0; border-radius: 
 .review-text { display: grid; gap: var(--s2); min-width: 0; }
 .review-count { font: 600 var(--t-lead) / 1.2 var(--font-read); }
 .review-kinds { color: var(--ink-2); line-height: 1.6; }
+.review-aligned { display: flex; align-items: flex-start; gap: var(--s2); margin-top: var(--s2); color: var(--ink-2); font: var(--t-small) / 1.45 var(--font-ui); }
+.review-aligned .icon { flex: none; margin-top: 1px; color: var(--ok, var(--accent)); }
+.review-aligned strong { color: var(--ink); }
 .review-done { display: flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; }
 .review-card .btn { width: 100%; }
 .read-card .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
