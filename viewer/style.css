@@ -434,7 +434,31 @@ input:focus-visible, textarea:focus-visible { outline-offset: 0; border-radius: 
 /* Biblioteca en tarjetas: 4 por fila en pantalla ancha, menos según el ancho, 1 en el teléfono. */
 .cards { list-style: none; padding: 0; margin: var(--s4) 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(max(208px, calc((100% - 3 * var(--s5)) / 4)), 1fr)); gap: var(--s5); }
 .fold .cards { margin: var(--s4) 0 var(--s4); }
-.card { min-width: 0; }
+.card { min-width: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); overflow: hidden; transition: box-shadow 0.15s, border-color 0.15s, transform 0.15s; }
+.card.off { background: var(--wash); }
+.card-read { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 var(--s4); border-top: 1px solid var(--line); font: 600 var(--t-small) / 1.3 var(--font-ui); color: var(--accent); }
+/* Leer el libro: el texto en bloques de dos o tres párrafos, con el avance siempre a mano. */
+.reading-page { max-width: calc(var(--w-read, 728px) + 2 * var(--gutter)); }
+.reading-title { margin-top: var(--s3); }
+.reading-about { color: var(--ink-2); margin-top: var(--s1); }
+.reading-notice { margin-top: var(--s3); color: var(--ink-2); font: var(--t-small) / 1.45 var(--font-ui); padding: var(--s2) var(--s3); background: var(--wash); border-radius: var(--r1); }
+.reading-where { margin-top: var(--s5); color: var(--ink-2); font: 600 var(--t-small) / 1.4 var(--font-ui); }
+/* One reading page: about a half-letter page (5.5 × 8.5 in) at a readable size, shown as a sheet. */
+.reading { margin: var(--s3) auto 0; max-width: 36rem; min-height: min(70vh, 46rem); padding: var(--s6) var(--s6) var(--s7); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); box-shadow: var(--shadow-card); font: var(--t-read) / 1.7 var(--font-read); outline: none; hyphens: auto; }
+.reading p { text-align: left; }
+.reading p + p, .reading p + blockquote, .reading blockquote + p { margin-top: 1em; }
+.reading-heading { font: 600 var(--t-lead) / 1.3 var(--font-read); margin: 1.2em 0 0.5em; }
+.reading > .reading-heading:first-child { margin-top: 0; }
+.reading blockquote { margin: 1em 0 1em var(--s5); padding-left: var(--s4); border-left: 3px solid var(--line-2); color: var(--ink-2); }
+.reading-note { font: var(--t-small) / 1.5 var(--font-ui); color: var(--ink-2); }
+.reading-nav { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3); margin: var(--s6) calc(-1 * var(--s2)) 0; padding: var(--s3) var(--s2) calc(var(--s3) + env(safe-area-inset-bottom, 0px)); background: var(--paper); border-top: 1px solid var(--line); }
+.reading-step { display: inline-flex; align-items: center; gap: 4px; }
+.reading-step:disabled { opacity: 0.4; }
+.reading-jump { position: relative; display: block; }
+.reading-range { width: 100%; accent-color: var(--accent); }
+.reading-range-note { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); font: 600 var(--t-small) / 1.3 var(--font-ui); white-space: nowrap; }
+.book-read { margin-top: var(--s4); }
+.book-read .btn { display: inline-flex; align-items: center; gap: 8px; }
 .card-legend { margin-top: var(--s3); font: var(--t-small) / 1.5 var(--font-ui); color: var(--ink-2); }
 .card-legend summary { cursor: pointer; color: var(--accent); width: max-content; }
 .card-legend p { margin-top: var(--s2); max-width: 70ch; }
@@ -443,8 +467,7 @@ input:focus-visible, textarea:focus-visible { outline-offset: 0; border-radius: 
 .legend-keys li::before { content: none; }
 .swatch-sm { width: 18px; height: 8px; border-radius: 3px; display: inline-block; }
 .card-link, .card-link:hover { text-decoration: none; }
-.card-link { display: flex; flex-direction: column; height: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); overflow: hidden; color: var(--ink); transition: box-shadow 0.15s, border-color 0.15s, transform 0.15s; }
-.card-link.off { background: var(--wash); }
+.card-link { display: flex; flex-direction: column; flex: 1; color: var(--ink); }
 .card-link.off .card-cover { filter: grayscale(0.6); opacity: 0.85; }
 .card-cover { position: relative; aspect-ratio: 1 / 1; overflow: hidden; background: var(--wash); flex: none; }
 .card-cover img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; opacity: 0; transition: opacity 0.25s; }
@@ -904,7 +927,8 @@ a.ov-row:active { background: var(--wash); }
 
 /* ------------------------------------------------------------------ pointer hover (only where a pointer can hover) */
 @media (hover: hover) {
-  a.card-link:hover { border-color: var(--line-2); box-shadow: var(--shadow-card); transform: translateY(-2px); }
+  .card:has(a.card-link:hover) { border-color: var(--line-2); box-shadow: var(--shadow-card); transform: translateY(-2px); }
+  .card-read:hover { background: var(--accent-soft); text-decoration: none; }
   a:hover { text-decoration: underline; text-underline-offset: 3px; }
   .top nav a:hover { color: var(--ink); text-decoration: none; background: var(--wash); }
   .help-link:hover, .who:hover { background: var(--wash); color: var(--ink); }
@@ -987,6 +1011,8 @@ a.ov-row:active { background: var(--wash); }
   .badge.relevance > span:last-child { display: none; }
   .badge { left: 4px; padding: 2px 6px; font-size: 0.6875rem; }
   .card-body { padding: var(--s3); }
+  .reading-step span { display: none; }
+  .reading { padding: var(--s5) var(--s4) var(--s6); margin-left: calc(-1 * var(--s2)); margin-right: calc(-1 * var(--s2)); }
   :root { --t-h1: 1.75rem; --t-h2: 1.3125rem; --top-h: 56px; --gutter: var(--s4); }
   .state-actions .btn { width: 100%; justify-content: center; }
   .top-in { gap: var(--s1); }

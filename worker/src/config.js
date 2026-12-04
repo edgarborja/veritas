@@ -103,6 +103,16 @@ export class Store {
   }
 
   /** Allow a key. A key approved by hand from the pending list is a reader unless a role is given. */
+  /** Rename an allowed user (the name the worker shows, e.g. in decisions). False if there is no such user. */
+  setLabel(pubkey, label) {
+    let found = false;
+    this.update((c) => {
+      const u = c.access.users.find((x) => x.pubkey === pubkey);
+      if (u) [u.label, found] = [cleanLabel(label), true];
+    });
+    return found;
+  }
+
   addUser(pubkey, label = "", role = "reader") {
     const r = checkRole(role);
     this.update((c) => {

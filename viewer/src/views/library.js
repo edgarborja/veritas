@@ -363,5 +363,8 @@ export function bookCard(app, row, { hideState = null, showScore = false, watch 
     state ? h("span", { class: `card-state book-state ${cls}` }, cls === "done" ? icon("check", 16) : cls === "changed" ? icon("refresh", 16) : null, state) : null,
   );
   const inner = [cover, body];
-  return h("li", { class: "card" }, row.has_report ? h("a", { class: "card-link", href: `#/libro/${row.id}` }, inner) : h("div", { class: "card-link off" }, inner));
+  const read = row.text_blocks && app.can("book.text")
+    ? h("a", { class: "card-read", href: `#/libro/${row.id}/leer`, "aria-label": `Leer el libro: ${row.title ?? ""}` }, icon("book", 16), "Leer el libro")
+    : null;
+  return h("li", { class: `card${row.has_report ? "" : " off"}` }, row.has_report ? h("a", { class: "card-link", href: `#/libro/${row.id}` }, inner) : h("div", { class: "card-link off" }, inner), read);
 }

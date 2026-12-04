@@ -57,6 +57,8 @@ export const PERMISSIONS = {
   "book.claims": ["owner", "reviewer", "reader"],
   "book.details": ["owner", "reviewer", "reader"],
   "book.cover": ["owner", "reviewer", "reader"],
+  // The full text of licensed books (QDEC-0026 in the analysis project): not for readers.
+  "book.text": ["owner", "reviewer"],
   "review.list": ["owner", "reviewer", "reader"],
   "me.summary": ["owner", "reviewer", "reader"],
   "me.leave": ["owner", "reviewer", "reader", "agent"],

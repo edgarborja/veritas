@@ -17,6 +17,8 @@ const PEOPLE = {
   daniel: { pubkey: "demo-daniel", label: "Daniel", role: "reader" },
 };
 const ROLES = { revisor: "marta", revisora: "marta", responsable: "andres", propietario: "andres", lector: "daniel" };
+const DEMO_TEXT_BLOCKS = 24;
+const readingPlace = new Map(); // where the demo reader left off, per book
 const RANK = { very_high: 0, high: 1, moderate: 2, low: 3 };
 
 class DemoError extends Error {
@@ -174,6 +176,7 @@ export function createDemo(search) {
     };
     if (b.original_title) Object.assign(r, { original_title: b.original_title, title_source: b.title_source });
     if (b.other_editions) r.other_editions = b.other_editions;
+    r.text_blocks = DEMO_TEXT_BLOCKS;
     if (b.obs) {
       r.target_hash = hash(b.id, b.id);
       // Like the real worker: what a library card shows without opening the book.
@@ -193,11 +196,11 @@ export function createDemo(search) {
   const methods = {
     info() {
       const role = me.role;
-      const all = ["info", "library.summary", "library.list", "me.summary", "me.leave", "book.get", "book.details", "book.conflicts", "book.claims", "review.list", "review.submit", "review.withdraw"];
+      const all = ["info", "library.summary", "library.list", "me.summary", "me.leave", "book.get", "book.details", "book.text", "book.conflicts", "book.claims", "review.list", "review.submit", "review.withdraw"];
       if (role === "owner") all.push("library.overview", "library.authors");
       return {
         app: "veritas", name: "Biblioteca de ejemplo", version: "demo", protocol: 1, role, label: me.label,
-        methods: role === "reader" ? all.filter((m) => !m.startsWith("review.submit") && m !== "review.withdraw") : all,
+        methods: role === "reader" ? all.filter((m) => !m.startsWith("review.submit") && m !== "review.withdraw" && m !== "book.text") : all,
         library: fault === "vacia" ? null : { bundle_id: "DEMO", name: "Biblioteca de ejemplo", generated_at: new Date().toISOString(), notice: null, sources: BOOKS.length, reports: BOOKS.filter((b) => b.obs).length },
         framework: fault === "vacia" ? null : FRAMEWORK, time: Date.now(),
       };
@@ -256,6 +259,17 @@ export function createDemo(search) {
       return page(conflicts(withReport(p.id)), p.offset ?? 0, 4);
     },
     "book.claims": (p) => page(claims(withReport(p.id)), p.offset ?? 0, 8),
+    // Invented placeholder text, so the reading view can be tried: it is not taken from any book.
+    "book.text"(p) {
+      const b = BOOKS.find((x) => x.id === p.id);
+      if (!b) throw new DemoError("not_found");
+      const saved = readingPlace.get(b.id) ?? null;
+      const k = Math.min(Math.max(0, p.block ?? saved ?? 0), DEMO_TEXT_BLOCKS - 1);
+      if (p.block !== undefined && p.remember !== false) readingPlace.set(b.id, k);
+      const para = (n) => ({ id: `${b.id}-${n}`, kind: "paragraph", page: null, text: `Párrafo de ejemplo ${n + 1} de «${b.title}». Este texto es inventado para la demostración: en una biblioteca real aquí se lee el libro, una página cada vez, y la biblioteca recuerda dónde se quedó.` });
+      const paras = [k % 4 === 0 ? { id: `${b.id}-h${k}`, kind: "heading", page: null, text: `Capítulo ${k / 4 + 1}` } : null, para(k * 3), para(k * 3 + 1), para(k * 3 + 2)].filter(Boolean);
+      return { id: b.id, block: k, blocks: DEMO_TEXT_BLOCKS, pdf: [k + 10, k + 10], printed: [String(k + 1), String(k + 1)], paras, saved: p.block !== undefined ? k : saved };
+    },
     "book.details"(p) {
       const b = withReport(p.id);
       const head = ["summary", "thesis", "critical_warnings"];

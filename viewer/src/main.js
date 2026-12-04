@@ -21,6 +21,7 @@ import { openHelp } from "./views/help.js";
 import { home } from "./views/home.js";
 import { library } from "./views/library.js";
 import { observation } from "./views/observation.js";
+import { reader } from "./views/reader.js";
 import { overview } from "./views/overview.js";
 
 const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -127,6 +128,7 @@ function startApp({ transport, info, isDemo, technical, unlink }) {
     [/^\/libro\/([A-Za-z0-9_-]{1,64})$/, (view, id) => book(app, view, id)],
     [/^\/libro\/([A-Za-z0-9_-]{1,64})\/revisar(?:\/(\d{1,3}))?$/, (view, id, n) => observation(app, view, id, n)],
     [/^\/libro\/([A-Za-z0-9_-]{1,64})\/cierre$/, (view, id) => closing(app, view, id)],
+    [/^\/libro\/([A-Za-z0-9_-]{1,64})\/leer(?:\/(\d{1,6}))?$/, (view, id, n) => reader(app, view, id, n)],
   ];
   const enter = () => {
     renderHeader(app);

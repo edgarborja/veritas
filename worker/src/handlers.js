@@ -10,6 +10,7 @@
 
 import { APP, PERMISSIONS, PROTOCOL_VERSION, RpcError } from "../../shared/protocol.js";
 import { roleOf } from "./config.js";
+import { Positions } from "./positions.js";
 import { splitBook } from "./library.js";
 
 const PAGE_BUDGET = 12_000;
@@ -59,7 +60,7 @@ const norm = (s) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 
-export function createHandlers({ library, ledger }) {
+export function createHandlers({ library, ledger, positions = new Positions(library.store) }) {
   const store = library.store;
   const needLib = () => {
     const lib = library.lib;
@@ -328,6 +329,21 @@ export function createHandlers({ library, ledger }) {
       const c = library.cover(p.id);
       if (!c) throw new RpcError("not_found", "no cover for this book");
       return c;
+    },
+
+    /**
+     * One block (two or three paragraphs) of a book's text. Without `block`, the one where this person left off.
+     * Asking for a block remembers it as their place in the book, unless `remember` is false.
+     */
+    async "book.text"(p, ctx) {
+      needLib();
+      const s = library.source(p.id);
+      if (!s?.text_blocks) throw new RpcError("not_found", "this library has no text for that book");
+      const saved = positions.get(ctx.sender, s.id)?.block ?? null;
+      const asked = p.block === undefined ? (saved ?? 0) : int(p.block, "block", 0, 1_000_000, 0);
+      const b = library.textBlock(s.id, asked);
+      if (p.block !== undefined && p.remember !== false) positions.set(ctx.sender, s.id, b.block);
+      return { id: s.id, ...b, saved: p.block !== undefined && p.remember !== false ? b.block : saved };
     },
 
     async "book.details"(p) {

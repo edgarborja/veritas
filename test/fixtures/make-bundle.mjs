@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 /** Not a picture: just bytes that start like a JPEG, enough for the bundle checks. */
 export const FAKE_JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("synthetic cover bytes")]);
 
-export function makeBundle(dir, { bundleId = "VLB-test0000000001", claimHash = "h-claim-1", bookHash = "h-book-1", padding = 0, cover = false } = {}) {
+export function makeBundle(dir, { bundleId = "VLB-test0000000001", claimHash = "h-claim-1", bookHash = "h-book-1", padding = 0, cover = false, text = false } = {}) {
   mkdirSync(join(dir, "books"), { recursive: true });
   const framework = {
     id: "test-framework",
@@ -21,7 +21,8 @@ export function makeBundle(dir, { bundleId = "VLB-test0000000001", claimHash = "
   const sources = [
     { id: "S-test-a", title: "Libro de prueba A", authors: ["Autor Ficticio"], has_report: true, claims: 2,
       conflicts: { contradiction: 1 }, score: 50, relevance: "high", target_hash: bookHash,
-      cover: cover ? createHash("sha256").update(FAKE_JPEG).digest("hex").slice(0, 16) : null },
+      cover: cover ? createHash("sha256").update(FAKE_JPEG).digest("hex").slice(0, 16) : null,
+      ...(text ? { text_blocks: 3 } : {}) },
     { id: "S-test-b", title: "Libro de prueba B", authors: ["Otra Autora"], has_report: false, claims: 0, conflicts: {} },
   ];
   const claims = Array.from({ length: 2 + padding }, (_, i) => ({
@@ -40,6 +41,11 @@ export function makeBundle(dir, { bundleId = "VLB-test0000000001", claimHash = "
   writeFileSync(join(dir, "library.json"), JSON.stringify({ format: "veritas-library-1", bundle_id: bundleId, name: "Biblioteca de prueba",
     generated_at: "2026-01-01T00:00:00Z", framework, sources }));
   writeFileSync(join(dir, "books", "S-test-a.json"), JSON.stringify(book));
+  if (text) {
+    mkdirSync(join(dir, "text"), { recursive: true });
+    const blocks = [0, 1, 2].map((k) => ({ pdf: [k + 1, k + 1], printed: null, paras: [{ id: `P${k}`, kind: "paragraph", page: null, text: `Texto sintético, página ${k + 1}.` }] }));
+    writeFileSync(join(dir, "text", "S-test-a.json"), JSON.stringify({ format: "veritas-text-1", id: "S-test-a", blocks }));
+  }
   if (cover) {
     mkdirSync(join(dir, "covers"), { recursive: true });
     writeFileSync(join(dir, "covers", "S-test-a.jpg"), FAKE_JPEG);

@@ -7,6 +7,7 @@ The worker validates it and refuses it whole if anything is malformed. Bundles a
 <dir>/library.json
 <dir>/books/<source_id>.json     one per source with has_report: true
 <dir>/covers/<source_id>.jpg     optional cover thumbnail, for sources whose row has `cover`
+<dir>/text/<source_id>.json      optional text for the reading view, for sources whose row has `text_blocks`
 ```
 
 Identifiers (`bundle_id`, source ids, claim ids) match `^[A-Za-z0-9_-]{1,64}$`. Each file is at most 2 MB.
@@ -51,6 +52,12 @@ score, score_status, relevance, depth, target_hash? }`
 `cover` (optional, on a source row): the first 16 or more hex digits of the SHA-256 of `covers/<id>.jpg`, a JPEG of at
 most 13,000 bytes (it is sent base64 in one message by `book.cover`). Import refuses a bundle whose cover is missing,
 too large, not a JPEG or does not match its hash. The viewer shows a plain tile when there is no cover.
+
+`text_blocks` (optional, on a source row): the number of reading pages in `text/<id>.json`, which is
+`{ format: "veritas-text-1", id, blocks: [{ pdf, printed, paras: [{ id, kind, page, text, cont? }] }] }` (at most
+16 MB). A block is one reading page, about what a half-letter page holds at a readable size; `kind` is `paragraph`,
+`heading`, `blockquote` or `footnote`; `cont` marks the rest of a paragraph that began on the page before. Each block
+must stay under 18,000 bytes of JSON. Import refuses a text whose block count differs from the row.
 
 ## books/<id>.json
 

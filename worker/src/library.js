@@ -4,6 +4,7 @@
 //   <home>/library/<bundle_id>/library.json
 //   <home>/library/<bundle_id>/books/<source_id>.json
 //   <home>/library/<bundle_id>/covers/<source_id>.jpg   optional cover thumbnail (row field `cover`)
+//   <home>/library/<bundle_id>/text/<source_id>.json    optional text in blocks for the reading view (row `text_blocks`)
 //
 // A bundle is produced by an analysis pipeline (see BUNDLE.md) and imported by the owner with
 // `veritas library import <dir>`. It is local data from the owner's machine, but it is still checked on import:
@@ -25,8 +26,11 @@ const COVER_RE = /^[0-9a-f]{16,64}$/;
 const isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v, max = 100_000) => typeof v === "string" && v.length <= max;
 
-function readJson(path) {
-  if (statSync(path).size > MAX_FILE_BYTES) throw new Error(`${path}: file too large`);
+const MAX_TEXT_BYTES = 16_000_000; // a whole book's text: read only when someone opens it
+export const TEXT_FORMAT = "veritas-text-1";
+
+function readJson(path, max = MAX_FILE_BYTES) {
+  if (statSync(path).size > max) throw new Error(`${path}: file too large`);
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
@@ -113,6 +117,27 @@ export function validateBundle(dir) {
         else if (!createHash("sha256").update(bytes).digest("hex").startsWith(s.cover)) problems.push(`${s.id}: cover hash differs from the file`);
       }
     }
+    if (s.text_blocks !== undefined && s.text_blocks !== null) {
+      const p = join(dir, "text", `${s.id}.json`);
+      if (!Number.isInteger(s.text_blocks) || s.text_blocks < 1) problems.push(`${s.id}: text_blocks must be a positive integer`);
+      else if (!existsSync(p)) problems.push(`${s.id}: text_blocks set but text/${s.id}.json is missing`);
+      else {
+        const t = readJson(p, MAX_TEXT_BYTES);
+        if (t.format !== TEXT_FORMAT || t.id !== s.id || !Array.isArray(t.blocks)) problems.push(`${s.id}: text file is not ${TEXT_FORMAT} for this source`);
+        else if (t.blocks.length !== s.text_blocks) problems.push(`${s.id}: text has ${t.blocks.length} blocks, the row says ${s.text_blocks}`);
+        else
+          for (const [k, b] of t.blocks.entries()) {
+            if (!isObj(b) || !Array.isArray(b.paras) || !b.paras.every((x) => isObj(x) && isStr(x.text ?? "", 20_000))) {
+              problems.push(`${s.id}: text block ${k} is malformed`);
+              break;
+            }
+            if (size(b) > MAX_ITEM_BYTES - 1000) {
+              problems.push(`${s.id}: text block ${k} is ${size(b)} bytes; at most ${MAX_ITEM_BYTES - 1000}`);
+              break;
+            }
+          }
+      }
+    }
     if (s.has_report) {
       const p = join(dir, "books", `${s.id}.json`);
       if (!existsSync(p)) {
@@ -154,6 +179,8 @@ export class Library {
   #books = new Map();
   #targets = new Map();
   #targetsId = null;
+  #text = null; // the last book opened for reading (one at a time: a book's text can be megabytes)
+  #textKey = null;
 
   constructor(store) {
     this.store = store;
@@ -236,6 +263,20 @@ export class Library {
       this.#targetsId = id;
     }
     return this.#targets;
+  }
+
+  /** One block of a source's text, with the number of blocks, or null when the bundle has no text for it. */
+  textBlock(id, k) {
+    const s = this.source(id);
+    if (!s?.text_blocks) return null;
+    const key = `${this.currentId}/${s.id}`;
+    if (this.#textKey !== key) {
+      this.#text = readJson(join(this.root, this.currentId, "text", `${s.id}.json`), MAX_TEXT_BYTES);
+      this.#textKey = key;
+    }
+    const blocks = this.#text.blocks;
+    const n = Math.min(Math.max(0, k), blocks.length - 1);
+    return { block: n, blocks: blocks.length, ...blocks[n] };
   }
 
   /** A source's cover thumbnail as base64, or null. The id was checked against the bundle's own list. */

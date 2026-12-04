@@ -21,6 +21,7 @@ const HELP = `${APP.name} worker
                                           role ${ROLES.join("|")}, default reviewer)
   ${APP.id} users                         list allowed users and pending requests
   ${APP.id} users add <npub> [--label <text>] [--role <role>]
+  ${APP.id} users label <npub> <name>     rename an allowed user
   ${APP.id} users approve <npub> [--role <role>]     (default role: reader)
   ${APP.id} users role <npub> <role>
   ${APP.id} users remove <npub>
@@ -138,6 +139,13 @@ const commands = {
       const role = needRole(args[2]);
       if (!store.setRole(pubkey, role)) fail("No such user.");
       return console.log(`${hexToNpub(pubkey)} is now ${role}`);
+    }
+    if (action === "label") {
+      const pubkey = needPubkey(who);
+      const label = args.slice(2).join(" ").trim();
+      if (!label) fail("Give the new name.");
+      if (!store.setLabel(pubkey, label)) fail("No such user.");
+      return console.log(`${hexToNpub(pubkey)} is now called ${store.findUser(pubkey).label}`);
     }
     if (action === "remove") {
       store.removeUser(needPubkey(who));

@@ -41,7 +41,7 @@ before(async () => {
   store = new Store(home);
   store.init({ relays: [relay.url], publicStatus: true, name: "Test Worker" });
   library = new Library(store);
-  library.import(makeBundle(join(home, "incoming"), { padding: 30 }));
+  library.import(makeBundle(join(home, "incoming"), { padding: 30, text: true }));
   const handlers = createHandlers({ library, ledger: new Ledger(store) });
   const pool = newPool();
   pools.push(pool);
@@ -412,6 +412,34 @@ test("library rows carry the card indicators; covers are checked on import and s
   assert.throws(() => validateBundle(dir), /not a JPEG/);
   writeFileSync(join(dir, "covers", "S-test-a.jpg"), Buffer.alloc(14_000, 0xff));
   assert.throws(() => validateBundle(dir), /at most 13000/);
+});
+
+test("book.text serves one reading page at a time and remembers each person's place", async () => {
+  const before = library.currentId;
+  library.import(makeBundle(join(home, "with-text"), { bundleId: "VLB-withtext000001", padding: 30, text: true }));
+  after(() => store.update((c) => (c.library.current = before)));
+  const a = userWithRole("reviewer");
+  const b = userWithRole("reviewer");
+  const first = await a.call("book.text", { id: "S-test-a" });
+  assert.equal(first.block, 0, "with no place yet, the first page");
+  assert.equal(first.blocks, 3);
+  assert.equal(first.paras[0].text, "Texto sintético, página 1.");
+  assert.equal((await a.call("book.text", { id: "S-test-a", block: 2 })).saved, 2);
+  assert.equal((await a.call("book.text", { id: "S-test-a" })).block, 2, "reopening goes back to where this person left off");
+  assert.equal((await b.call("book.text", { id: "S-test-a" })).block, 0, "each person has their own place");
+  assert.equal((await a.call("book.text", { id: "S-test-a", block: 99 })).block, 2, "past the end: the last page");
+  await a.call("book.text", { id: "S-test-a", block: 1, remember: false });
+  assert.equal((await a.call("book.text", { id: "S-test-a" })).block, 2, "remember: false leaves the place alone");
+  await assert.rejects(a.call("book.text", { id: "S-test-b" }), { code: "not_found" });
+  const reader = userWithRole("reader");
+  await assert.rejects(reader.call("book.text", { id: "S-test-a" }), { code: "forbidden" }, "the full text is not for readers");
+  assert.ok(!(await reader.call("info")).methods.includes("book.text"));
+
+  const dir = makeBundle(join(home, "bad-text"), { bundleId: "VLB-badtext0000001", text: true });
+  const lib = JSON.parse(readFileSync(join(dir, "library.json"), "utf8"));
+  lib.sources[0].text_blocks = 4;
+  writeFileSync(join(dir, "library.json"), JSON.stringify(lib));
+  assert.throws(() => validateBundle(dir), /text has 3 blocks, the row says 4/);
 });
 
 test("book.details pages the rest of the report", async () => {

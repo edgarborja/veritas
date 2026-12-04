@@ -115,6 +115,7 @@ function render(app, view, box, session) {
         heading,
         s.original_title ? h("p", { class: "book-original" }, "Título original: ", h("span", { lang: s.language && s.language !== "es" ? s.language : null }, s.original_title)) : null,
         h("p", { class: "book-meta" }, dotted((s.authors ?? []).join(", "), s.year, b.publisher)),
+        s.text_blocks && app.can("book.text") ? h("p", { class: "book-read" }, h("a", { class: "btn", href: `#/libro/${s.id}/leer` }, icon("book", 18), "Leer el libro")) : null,
         editions(s.other_editions),
         h("p", { class: "book-draft" }, h("span", { class: "ai-tag" }, "IA · borrador"), h("span", {}, full ? "Análisis preliminar hecho por IA sobre el libro completo. Nadie lo ha aprobado." : "Análisis preliminar hecho por IA sobre una muestra del libro. Nadie lo ha aprobado.")),
         coverage,
