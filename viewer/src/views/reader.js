@@ -36,7 +36,9 @@ function render(app, view, box, session, first) {
   }
 
   const where = h("p", { class: "reading-where", role: "status" });
-  const flow = h("div", { class: "reading-flow", lang: titleLang(s) });
+  // A book not in Spanish is read in its Spanish machine translation when the library has one (`text_translation`).
+  const translated = Boolean(s.text_translation);
+  const flow = h("div", { class: "reading-flow", lang: translated ? "es" : titleLang(s) });
   const sheet = h("article", { class: "reading", "aria-label": `Texto de ${title}` }, h("div", { class: "reading-clip" }, flow));
   const prev = h("button", { class: "btn reading-step", type: "button", "aria-label": "Página anterior" }, icon("back", 20), h("span", {}, "Anterior"));
   const next = h("button", { class: "btn reading-step", type: "button", "aria-label": "Página siguiente" }, h("span", {}, "Siguiente"), icon("next", 20));
@@ -292,7 +294,9 @@ function render(app, view, box, session, first) {
       h("div", { class: "reading-id" }, heading, h("p", { class: "reading-about" }, dotted((s.authors ?? []).join(", "), s.year))),
       where,
     ),
-    h("p", { class: "reading-notice" }, "Texto extraído automáticamente: puede tener errores de lectura. Obra con licencia: solo para consulta en esta biblioteca."),
+    h("p", { class: "reading-notice" }, translated
+      ? "Traducción automática al español del texto extraído del libro: puede tener errores de lectura y de traducción. Obra con licencia: solo para consulta en esta biblioteca."
+      : "Texto extraído automáticamente: puede tener errores de lectura. Obra con licencia: solo para consulta en esta biblioteca."),
     sheet,
     nav,
   );

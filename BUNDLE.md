@@ -59,6 +59,10 @@ too large, not a JPEG or does not match its hash. The viewer shows a plain tile 
 `heading`, `blockquote` or `footnote`; `cont` marks the rest of a paragraph that began on the page before. Each block
 must stay under 18,000 bytes of JSON. Import refuses a text whose block count differs from the row.
 
+`text_translation` (optional, on a source row with `text_blocks`): `es-machine` when the text is a Spanish machine
+translation of a book in another language, `mixed` when only some paragraphs are translated. The reader says so above
+the text. Absent when the text is the book's own.
+
 ## books/<id>.json
 
 | Field | Notes |

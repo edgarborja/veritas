@@ -109,7 +109,7 @@ function render(app, view, box, session) {
         "div",
         { class: "review-text" },
         h("p", { class: "review-count" }, `El libro: ${n(pages, "página", "páginas")}`),
-        h("p", { class: "review-kinds" }, "Páginas de lectura del tamaño de media carta, con el texto que leyó el análisis."),
+        h("p", { class: "review-kinds" }, s.text_translation ? "En español: traducción automática del texto que leyó el análisis." : "Con el texto que leyó el análisis."),
         place === undefined
           ? h("p", { class: "review-kinds" }, "Buscando dónde se quedó…")
           : at
