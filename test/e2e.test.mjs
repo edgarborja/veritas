@@ -152,7 +152,7 @@ test("pairing links round-trip and reject unsafe input", () => {
   assert.deepEqual(parsePairingUrl(url), info);
 
   const plain = `https://x.example/?worker=${worker.pubkey}&relay=ws://192.168.1.1:8080`;
-  assert.deepEqual(parsePairingUrl(plain).relays, ["wss://nos.lol", "wss://relay.damus.io", "wss://relay.primal.net"], "ws:// is dropped");
+  assert.deepEqual(parsePairingUrl(plain).relays, ["wss://nos.lol", "wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.k1.sv"], "ws:// is dropped");
   assert.deepEqual(parsePairingUrl(plain, { allowInsecureRelays: true }).relays, ["ws://192.168.1.1:8080"]);
   assert.equal(parsePairingUrl("https://x.example/?worker=nonsense"), null);
 });

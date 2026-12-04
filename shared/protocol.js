@@ -21,7 +21,7 @@ export const KIND_RESPONSE = 25911; // worker -> viewer, NIP-44 encrypted
 export const KIND_STATUS = 35910; // worker -> everyone, plaintext heartbeat (optional)
 
 /** Used when a pairing link names no relays. Changing this breaks such links. */
-export const DEFAULT_RELAYS = ["wss://nos.lol", "wss://relay.damus.io", "wss://relay.primal.net"];
+export const DEFAULT_RELAYS = ["wss://nos.lol", "wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.k1.sv"];
 
 export const LIMITS = {
   /**
