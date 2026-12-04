@@ -60,3 +60,8 @@ score, score_status, relevance, depth, target_hash? }`
 `location` is `{ printed_page, pdf_page, epub_location }` (any may be null). `errors[]` items are `{ code, severity, status }`.
 
 When a new bundle changes a report's or claim's `target_hash`, earlier decisions on it are shown as stale.
+
+### Editions
+
+`other_editions` (optional, on a source row): other editions or translations of the same work that the pipeline left
+out of the bundle, as `[{ title, year, language }]`. Only one edition of a work is reviewed.

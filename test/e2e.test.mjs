@@ -367,3 +367,44 @@ test("an observation whose hash differs from its claim's is refused at import", 
   writeFileSync(p, JSON.stringify(b));
   assert.throws(() => validateBundle(dir), /hash differs/);
 });
+
+async function allDecisions(client, book) {
+  const out = [];
+  let offset = 0;
+  for (;;) {
+    const pg = await client.call("review.list", { book, offset });
+    out.push(...pg.decisions);
+    if (pg.next === null) return out;
+    offset = pg.next;
+  }
+}
+
+test("a reviewer can withdraw a decision; it stops counting and the ledger keeps it", async () => {
+  const r = userWithRole("reviewer");
+  const t = await current(r);
+  await r.call("review.submit", { ...t.claim, decision: "agree" });
+  let mine = (await allDecisions(r, "S-test-a")).filter((d) => d.mine && d.target_type === "claim");
+  assert.equal(mine.length, 1);
+  const w = await r.call("review.withdraw", { book: t.claim.book, target_type: "claim", target_id: t.claim.target_id });
+  assert.equal(w.decision, "withdrawn");
+  mine = (await allDecisions(r, "S-test-a")).filter((d) => d.mine && d.target_type === "claim");
+  assert.equal(mine.length, 0);
+  await assert.rejects(r.call("review.withdraw", { book: t.claim.book, target_type: "claim", target_id: t.claim.target_id }), { code: "not_found" });
+  const reader = userWithRole("reader");
+  await assert.rejects(reader.call("review.withdraw", { book: t.claim.book, target_type: "claim", target_id: t.claim.target_id }), { code: "forbidden" });
+});
+
+test("the owner's overview and summary by author; others may not see them", async () => {
+  const owner = userWithRole("owner");
+  const o = await owner.call("library.overview");
+  assert.equal(o.reports, 1);
+  assert.equal(o.unanalyzed, 1);
+  assert.equal(o.review.observations, o.review.untouched + o.review.reviewed + o.review.disputed + o.review.final);
+  assert.equal(o.alignment.bands.reduce((a, b) => a + b.count, 0) + o.alignment.unscored, 1);
+  assert.ok(Array.isArray(o.editors) && Array.isArray(o.needs_review));
+  const a = await owner.call("library.authors", { sort: "pending" });
+  assert.ok(a.items.length >= 1 && "score_avg" in a.items[0] && "untouched" in a.items[0]);
+  const r = userWithRole("reviewer");
+  await assert.rejects(r.call("library.overview"), { code: "forbidden" });
+  await assert.rejects(r.call("library.authors"), { code: "forbidden" });
+});

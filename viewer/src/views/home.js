@@ -6,6 +6,7 @@ import { announce, load, markNav } from "../shell.js";
 
 export function home(app, view) {
   markNav("home");
+  app.lastList = null;
   view.el.className = "page";
   const box = h("div", {});
   view.el.append(box);

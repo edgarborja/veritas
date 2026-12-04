@@ -105,6 +105,7 @@ export function openHelp(app) {
             ),
             owner ? null : h("p", {}, "No verá lo que opinaron otras personas sobre una observación hasta que usted haya decidido. Así cada juicio es independiente. Después, ellas verán también la suya, con su nombre."),
             h("p", {}, "Tras cada decisión tiene unos segundos para deshacerla. Pasado ese tiempo sigue pudiendo cambiarla: vuelva a la observación y elija «Cambiar»."),
+            h("p", {}, owner ? "También puede retirar una decisión con «Retirar mi decisión»: la observación vuelve a quedar sin decidir. El historial se conserva." : "También puede retirar una decisión con «Retirar mi decisión»: la observación vuelve a quedar sin decidir, como si no la hubiera visto. La persona responsable conserva el historial."),
           ],
 
       h("h3", {}, "En este dispositivo"),
@@ -125,7 +126,11 @@ export function openHelp(app) {
       app.isDemo ? null : unlink,
     ),
   );
-  dialog.onclick = (e) => e.target === dialog && close();
+  // A handler set as a property cancels the click when it returns false; this one must return nothing, or no
+  // link, button or fold inside the sheet would do its job.
+  dialog.onclick = (e) => {
+    if (e.target === dialog) close();
+  };
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 }

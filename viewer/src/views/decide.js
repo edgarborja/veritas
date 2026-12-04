@@ -18,7 +18,7 @@ let serial = 0;
  * onDecided(key, decision): called after the person decides (the host advances and shows «Guardado · Deshacer»).
  * next: { label, run } — the single main button shown once this target is decided.
  */
-export function decidePanel(app, session, target, { onDecided, next }) {
+export function decidePanel(app, session, target, { onDecided, onWithdrawn, next }) {
   const words = DECIDE[target.kind];
   const uid = `d${++serial}`;
   const bar = h("section", { class: "decide", "aria-label": "Su decisión" });
@@ -31,6 +31,8 @@ export function decidePanel(app, session, target, { onDecided, next }) {
   let changing = false;
   let composing = null; // decision id being composed
   let peekOpen = false;
+  let withdrawing = false; // "ask" while the inline confirmation is shown, "busy" while it is sent
+  let withdrawError = "";
   let reviewsFailed = false;
   let last = "";
 
@@ -74,7 +76,53 @@ export function decidePanel(app, session, target, { onDecided, next }) {
     clear(bar, h("p", { class: "bar-wait", role: "status" }, "Cargando sus decisiones…"));
   }
 
+  /** «Retirar mi decisión»: confirmed in place, never in a dialog. */
+  function paintWithdraw(m) {
+    clear(notice);
+    const busy = withdrawing === "busy";
+    clear(
+      bar,
+      h(
+        "div",
+        { class: "withdraw", role: "group", "aria-label": "Retirar mi decisión" },
+        h(
+          "div",
+          { class: "withdraw-text" },
+          h("p", { class: "withdraw-title" }, `¿Retirar su decisión («${DECIDE.short[m.decision] ?? said(m.decision)}»)?`),
+          h("p", { class: "rule", role: "status" }, withdrawError || (target.kind === "book" ? "El informe volverá a quedar sin su decisión. " : "La observación volverá a quedar sin decidir. ") + (app.role === "owner" ? "El historial se conserva." : "La persona responsable conserva el historial.")),
+        ),
+        h(
+          "div",
+          { class: "compose-actions" },
+          h("button", { class: "btn quiet", type: "button", "data-focus": "withdraw-no", "aria-disabled": busy ? "true" : null, onclick: () => {
+            if (busy) return;
+            withdrawing = false;
+            withdrawError = "";
+            render("withdraw");
+          } }, "No retirar"),
+          h("button", { class: "btn", type: "button", "data-focus": "withdraw-yes", "aria-disabled": busy ? "true" : null, onclick: async () => {
+            if (busy) return;
+            withdrawing = "busy";
+            withdrawError = "";
+            render("withdraw-yes");
+            try {
+              await session.withdraw(target.type, target.id);
+              withdrawing = false;
+              render(`choice-${words.options[0].id}`);
+              onWithdrawn?.();
+            } catch (err) {
+              withdrawing = "ask";
+              withdrawError = err?.code === "forbidden" ? "Su invitación no permite retirar decisiones." : "No se pudo retirar: la biblioteca no respondió. Su decisión sigue guardada. Puede intentarlo de nuevo.";
+              render("withdraw-yes");
+            }
+          } }, busy ? "Un momento…" : "Sí, retirar"),
+        ),
+      ),
+    );
+  }
+
   function paintDone(m) {
+    if (withdrawing) return paintWithdraw(m);
     const others = session.others(target.type, target.id);
     clear(notice);
     clear(
@@ -94,6 +142,7 @@ export function decidePanel(app, session, target, { onDecided, next }) {
             m.state === "held" ? h("button", { class: "link", type: "button", "data-focus": "undo", onclick: () => (session.undo(key), render("choice-agree")) }, "Deshacer") : null,
             h("button", { class: "link", type: "button", "data-focus": "change", onclick: () => ((changing = true), render(`choice-${words.options[0].id}`)) }, "Cambiar"),
             !m.comment && m.decision === "agree" ? h("button", { class: "link", type: "button", "data-focus": "add-note", onclick: () => api.compose("agree") }, "Añadir una nota") : null,
+            m.state !== "sending" ? h("button", { class: "link", type: "button", "data-focus": "withdraw", onclick: () => ((withdrawing = "ask"), (withdrawError = ""), render("withdraw-no")) }, "Retirar mi decisión") : null,
           ),
         ),
         next ? h("button", { class: "btn primary", type: "button", "data-focus": "next", onclick: next.run }, next.label) : null,
@@ -278,7 +327,7 @@ export function decidePanel(app, session, target, { onDecided, next }) {
     const m = session.mine(target.type, target.id);
     const draft = session.draft(target.type, target.id);
     const others = session.others(target.type, target.id);
-    return JSON.stringify([session.reviewsLoaded, reviewsFailed, m?.decision, m?.state, m?.stale, m?.at, m?.comment, changing, composing, others.length, others.filter((d) => d.final).length, !!draft?.changed]);
+    return JSON.stringify([session.reviewsLoaded, reviewsFailed, m?.decision, m?.state, m?.stale, m?.at, m?.comment, changing, composing, withdrawing, withdrawError, others.length, others.filter((d) => d.final).length, !!draft?.changed]);
   }
 
   function paint() {
@@ -286,6 +335,7 @@ export function decidePanel(app, session, target, { onDecided, next }) {
     bar.hidden = !hasBar;
     if (!hasBar) return paintReadOnly();
     const m = session.mine(target.type, target.id);
+    if (!m) withdrawing = false;
     if (!m && !session.reviewsLoaded && !reviewsFailed) return paintWaiting();
     if (m && !m.stale && m.state !== "failed" && !changing) return paintDone(m);
     paintAsk(m);

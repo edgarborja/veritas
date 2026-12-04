@@ -58,6 +58,9 @@ export const PERMISSIONS = {
   "review.list": ["owner", "reviewer", "reader"],
   "me.summary": ["owner", "reviewer", "reader"],
   "me.leave": ["owner", "reviewer", "reader", "agent"],
+  "library.overview": ["owner"],
+  "library.authors": ["owner"],
+  "review.withdraw": ["owner", "reviewer"],
   "review.submit": ["owner", "reviewer"],
 };
 

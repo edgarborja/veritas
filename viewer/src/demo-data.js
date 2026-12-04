@@ -285,7 +285,9 @@ export const BOOKS = [
   B("D-reino-entre", "El Reino entre nosotros", ["Julián Peralta"], 2011, "very_high",
     ["politico", "prosperidad", "presente", "confesion", "predicacion", "iglesia", "dentro", "israel", "requisitos"],
     { publisher: "Editorial Ejemplo", report: REPORT_1, ratings: [2, 2, 3, 2, 1, 1, 3, 2], score: 54.5 }),
-  B("D-ciudadanos", "Ciudadanos del cielo", ["Elena Robledo"], 2004, "very_high", ["alcance", "progreso", "padrenuestro", "dentro", "presente"], { ratings: [3, 3, 3, 2, 2, 2, 3, 3], score: 68 }),
+  B("D-ciudadanos", "Ciudadanos del cielo", ["Elena Robledo"], 2004, "very_high", ["alcance", "progreso", "padrenuestro", "dentro", "presente"], {
+    // Invented: only the most recent edition of a work is reviewed; the others are just named.
+    other_editions: [{ title: "Ciudadanos del cielo", year: 1996, language: "es" }, { title: "Citizens of Heaven", year: 1992, language: "en" }], ratings: [3, 3, 3, 2, 2, 2, 3, 3], score: 68 }),
   B("D-venga", "Venga tu Reino: una teología de la esperanza", ["Rut Zaldívar"], 2016, "high",
     ["politico", "alcance", "presente", "predicacion", "dentro", "israel", "requisitos"],
     { original_title: "Thy Kingdom Come: A Theology of Hope", title_source: "traducción de la demostración", language: "en",
@@ -308,8 +310,8 @@ export const BOOKS = [
   B("D-finanzas", "Finanzas del Reino", ["Óscar Belmonte"], 2018, "low", ["alcance", "prosperidad", "confesion", "iglesia", "dentro", "padrenuestro"], { ratings: [1, 1, 2, 1, 1, 1, 2, 1], score: 31 }),
   B("D-liderazgo", "Liderazgo con propósito eterno", ["Aurora Menchaca"], 2015, "low", ["prosperidad", "iglesia", "requisitos"], { ratings: [2, 2, 2, 2, 2, 2, 3, 2], score: 52 }),
   B("D-habitos", "Hábitos para una vida plena", ["Germán Solórzano"], 2019, "low", ["confesion", "requisitos"], { ratings: [2, 2, 3, 2, 2, 2, 3, 3], score: 58 }),
-  B("D-jardin", "El jardín interior", ["Paula Iriarte"], 2007, "low", ["israel"], { ratings: [3, 3, 3, 3, 3, 3, 3, 3], score: 75 }),
-  B("D-cartas", "Cartas a un joven pastor", ["Samuel Echeverri"], 1979, "low", [], { ratings: [3, 3, 3, 3, 3, 3, 3, 3], score: 75 }),
+  B("D-jardin", "El jardín interior", ["Elena Robledo"], 2007, "low", ["israel"], { ratings: [3, 3, 3, 3, 3, 3, 3, 3], score: 75 }),
+  B("D-cartas", "Cartas a un joven pastor", ["Julián Peralta"], 1979, "low", [], { ratings: [3, 3, 3, 3, 3, 3, 3, 3], score: 75 }),
   B("D-misiones", "Historia de las misiones en el Caribe", ["Rebeca Alcántara"], 1991, null, null),
   B("D-daniel", "Comentario al libro de Daniel", ["Félix Montenegro"], 2002, null, null),
 ];

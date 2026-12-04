@@ -25,7 +25,7 @@ export function renderHeader(app) {
       "div",
       { class: "top-in" },
       h("a", { class: "brand", href: "#/", title: app.libraryName }, app.libraryName),
-      h("nav", { "aria-label": "Secciones" }, home, h("a", { href: "#/biblioteca", "data-nav": "library" }, "Biblioteca")),
+      h("nav", { "aria-label": "Secciones" }, home, app.hasOverview ? h("a", { href: "#/panorama", "data-nav": "overview" }, "Panorama") : null, h("a", { href: "#/biblioteca", "data-nav": "library" }, "Biblioteca")),
       unsent,
       h("button", { class: "help-link", type: "button", "aria-haspopup": "dialog", "aria-label": "Ayuda", onclick: () => app.openHelp() }, h("span", { class: "help-word" }, "Ayuda"), icon("help", 22)),
       who,

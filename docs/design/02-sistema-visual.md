@@ -446,3 +446,26 @@ La biblioteca admite 60 peticiones por minuto; el visor se frena solo a 50 y esp
    flechas, que sí miden 44 px.
 3. **Cabecera**: el nombre de la biblioteca se trunca con puntos suspensivos (título completo en `title`) y desaparece
    en teléfono, donde quedan la navegación, la ayuda y el nombre de la persona.
+
+## 10. Revisión 3: Panorama, retirar una decisión y ediciones
+
+### Panorama (solo para la persona responsable)
+
+- Ruta `#/panorama`, enlace en la cabecera entre «Inicio» y «Biblioteca». Solo aparece si el rol es `owner` y la biblioteca ofrece `library.overview`; con cualquier otro rol la ruta vuelve a Inicio.
+- Cuatro tarjetas (`.ov-card`, dos columnas en escritorio, una en tableta y teléfono) y, debajo, el resumen por autor:
+  1. **Revisión editorial.** Total de observaciones en grande, una barra apilada (`.stack`) y la leyenda en texto con cada número. La barra solo ilustra: cada estado tiene su propio relleno (hueco = sin revisar, rayado = revisadas con acuerdo, color de acento = en desacuerdo, tinta = decididas), así que no depende de distinguir colores. «En desacuerdo» enlaza con `#/biblioteca/atencion`.
+  2. **Alineación con la Biblia.** Etiqueta «IA · borrador» y la frase «No es un veredicto» antes de cualquier número; mediana en grande; una fila por tramo (`.bands`) con el número de libros escrito; enlace a la biblioteca ordenada por valoración (`sort=score`), donde cada fila muestra «NN de 100 · borrador». Si el `framework` trae `score_bands` (`[{ from, label }]`), se usan sus etiquetas; si no, solo el intervalo.
+  3. **Dónde hacen falta editores.** Hasta 8 libros de `needs_review`, cada uno enlaza con su ficha (y la ficha vuelve a «Panorama»).
+  4. **Editores.** Nombre, observaciones decididas y fecha de la última.
+- **Resumen por autor** (`library.authors`): tabla con nombre, libros, valoración media y mínima, posibles contradicciones y observaciones sin revisar; se ordena con cuatro botones (los cuatro órdenes del protocolo). Al pulsar un nombre se despliega debajo la lista de sus libros, con las mismas filas que la biblioteca. En teléfono la tabla pasa a lista, con la etiqueta de cada cifra a su lado.
+
+### Retirar una decisión
+
+- En la franja «Su decisión…», junto a «Cambiar»: «Retirar mi decisión». La confirmación ocupa el lugar de la franja (`.withdraw`): pregunta, consecuencia y dos botones, «No retirar» y «Sí, retirar». No hay diálogo modal.
+- Si la decisión aún no había llegado a la biblioteca (retenida, enviándose o en la bandeja de salida), se cancela en el dispositivo. Si ya estaba guardada, se llama a `review.withdraw`. Vale igual para la decisión sobre el informe, en el cierre.
+- Si la biblioteca no responde, la decisión sigue guardada y se dice en la misma franja.
+
+### Otros cambios
+
+- **Plegables.** Al abrir cualquier plegable cerca del borde inferior (también dentro de la Ayuda), su contenido se desplaza a la vista.
+- **Ficha.** Si la obra tiene `other_editions`, una línea discreta bajo el autor: «Otras ediciones de esta obra no se revisan aquí: 1996 (español), 1992 (inglés).» Las ediciones sin año se cuentan por idioma («2 en español»).

@@ -121,6 +121,7 @@ function render(app, view, box, session, i) {
   };
   const panel = decidePanel(app, session, target, {
     next: { label: "Continuar", run: () => app.go(url(after())) },
+    onWithdrawn: () => toast({ text: `Decisión retirada: la ${i + 1} de ${total} vuelve a estar sin decidir`, ms: 6000 }),
     onDecided: (key, decision) => {
       const here = url(i);
       const where = `${i + 1} de ${total}`;

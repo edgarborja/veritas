@@ -117,7 +117,12 @@ export function createDemo(search) {
   /** Latest decision per (person, target) for a book. */
   function latest(book) {
     const map = new Map();
-    for (const r of ledger) if (r.book === book) map.set(`${r.reviewer.pubkey}|${r.target_type}:${r.target_id}`, r);
+    for (const r of ledger) {
+      if (r.book !== book) continue;
+      const key = `${r.reviewer.pubkey}|${r.target_type}:${r.target_id}`;
+      if (r.decision === "withdrawn") map.delete(key); // a withdrawn decision counts as none
+      else map.set(key, r);
+    }
     return [...map.values()];
   }
   function mine(b, person = me) {
@@ -145,6 +150,20 @@ export function createDemo(search) {
     }
     return n;
   }
+  /** Review state of each observation of a book, across everyone's current decisions (PROTOCOL.md). */
+  function bookReview(b) {
+    const o = { observations: b.obs?.length ?? 0, untouched: 0, reviewed: 0, disputed: 0, final: 0 };
+    if (!b.obs) return o;
+    const all = latest(b.id).filter((r) => current(r) && r.target_type === "claim" && r.decision !== "defer");
+    b.obs.forEach((_, i) => {
+      const list = all.filter((r) => r.target_id === claimId(i));
+      if (list.some((r) => r.reviewer.role === "owner")) o.final++;
+      else if (!list.length) o.untouched++;
+      else if (new Set(list.map((r) => r.decision)).size > 1 || list.some((r) => r.decision === "request_more_review")) o.disputed++;
+      else o.reviewed++;
+    });
+    return o;
+  }
   function row(b) {
     const counts = {};
     for (const key of b.obs ?? []) counts[OBSERVATIONS[key].class] = (counts[OBSERVATIONS[key].class] ?? 0) + 1;
@@ -154,6 +173,7 @@ export function createDemo(search) {
       mine: mine(b),
     };
     if (b.original_title) Object.assign(r, { original_title: b.original_title, title_source: b.title_source });
+    if (b.other_editions) r.other_editions = b.other_editions;
     if (b.obs) r.target_hash = hash(b.id, b.id);
     if (me.role === "owner" && b.obs) Object.assign(r, { score: b.score, score_status: "draft" });
     return r;
@@ -167,10 +187,11 @@ export function createDemo(search) {
   const methods = {
     info() {
       const role = me.role;
-      const all = ["info", "library.summary", "library.list", "me.summary", "me.leave", "book.get", "book.conflicts", "book.claims", "review.list", "review.submit"];
+      const all = ["info", "library.summary", "library.list", "me.summary", "me.leave", "book.get", "book.conflicts", "book.claims", "review.list", "review.submit", "review.withdraw"];
+      if (role === "owner") all.push("library.overview", "library.authors");
       return {
         app: "veritas", name: "Biblioteca de ejemplo", version: "demo", protocol: 1, role, label: me.label,
-        methods: role === "reader" ? all.filter((m) => m !== "review.submit") : all,
+        methods: role === "reader" ? all.filter((m) => !m.startsWith("review.submit") && m !== "review.withdraw") : all,
         library: fault === "vacia" ? null : { bundle_id: "DEMO", name: "Biblioteca de ejemplo", generated_at: new Date().toISOString(), notice: null, sources: BOOKS.length, reports: BOOKS.filter((b) => b.obs).length },
         framework: fault === "vacia" ? null : FRAMEWORK, time: Date.now(),
       };
@@ -201,7 +222,8 @@ export function createDemo(search) {
       if (p.flag === "contradiction") rows = rows.filter((r) => r.conflicts.contradiction);
       if (p.flag === "stale") rows = rows.filter((r) => r.mine.stale || r.mine.report_stale);
       if (p.flag === "attention") rows = rows.filter((r) => awaiting(byId(r.id)) > 0);
-      rows.sort(p.sort === "title" ? (a, b) => (a.has_report === b.has_report ? norm(a.title).localeCompare(norm(b.title)) : a.has_report ? -1 : 1) : nextOrder);
+      if (p.sort === "score") rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+      else rows.sort(p.sort === "title" ? (a, b) => (a.has_report === b.has_report ? norm(a.title).localeCompare(norm(b.title)) : a.has_report ? -1 : 1) : nextOrder);
       return page(rows, p.offset ?? 0, 6);
     },
     "book.get"(p) {
@@ -242,6 +264,72 @@ export function createDemo(search) {
       return paged(decisions, hidden);
     },
     "me.leave": () => ({ left: true }),
+    "review.withdraw"(p) {
+      if (me.role === "reader") throw new DemoError("forbidden");
+      if (fault === "guardar") throw new DemoError("timeout");
+      const mineNow = latest(p.book).find((r) => r.reviewer.pubkey === me.pubkey && r.target_type === p.target_type && r.target_id === p.target_id);
+      if (!mineNow) throw new DemoError("not_found");
+      const rec = { ...mineNow, decision: "withdrawn", comment: "", at: Date.now() };
+      ledger.push(rec);
+      return rec;
+    },
+    "library.overview"() {
+      if (me.role !== "owner") throw new DemoError("forbidden");
+      const withReport = BOOKS.filter((b) => b.obs);
+      const review = { observations: 0, untouched: 0, reviewed: 0, disputed: 0, final: 0, reports_final: 0 };
+      const books = withReport.map((b) => {
+        const o = bookReview(b);
+        for (const k of ["observations", "untouched", "reviewed", "disputed", "final"]) review[k] += o[k];
+        if (latest(b.id).some((r) => r.target_type === "book" && r.reviewer.role === "owner" && current(r))) review.reports_final++;
+        return { id: b.id, title: b.title, contradictions: b.obs.filter((k) => OBSERVATIONS[k].class === "contradiction").length, ...o };
+      });
+      const bands = [0, 50, 60, 70, 80, 90].map((from, i, a) => ({ from, to: a[i + 1] ?? 101, count: 0 }));
+      for (const b of withReport) bands.find((x) => b.score >= x.from && b.score < x.to).count++;
+      const scores = withReport.map((b) => b.score).sort((a, b) => a - b);
+      const people = new Map();
+      for (const b of BOOKS) {
+        for (const r of latest(b.id)) {
+          const p = people.get(r.reviewer.pubkey) ?? { label: r.reviewer.label, role: r.reviewer.role, decided: 0, last_at: 0 };
+          if (r.target_type === "claim" && r.decision !== "defer") p.decided++;
+          p.last_at = Math.max(p.last_at, r.at);
+          people.set(r.reviewer.pubkey, p);
+        }
+      }
+      return {
+        sources: BOOKS.length, reports: withReport.length, unanalyzed: BOOKS.length - withReport.length,
+        alignment: { bands, unscored: 0, median: scores[Math.floor(scores.length / 2)] ?? null },
+        review, awaiting_final_books: BOOKS.filter((b) => awaiting(b) > 0).length,
+        editors: [...people.values()].sort((a, b) => b.decided - a.decided),
+        needs_review: books.filter((b) => b.untouched > 0).sort((a, b) => b.contradictions - a.contradictions || b.untouched - a.untouched).slice(0, 8),
+      };
+    },
+    "library.authors"(p) {
+      if (me.role !== "owner") throw new DemoError("forbidden");
+      const authors = new Map();
+      for (const b of BOOKS) {
+        for (const name of b.authors) {
+          const a = authors.get(name) ?? { name, books: 0, reports: 0, book_ids: [], scores: [], contradictions: 0, observations: 0, untouched: 0 };
+          a.books++;
+          a.book_ids.push(b.id);
+          if (b.obs) {
+            a.reports++;
+            a.scores.push(b.score);
+            a.contradictions += b.obs.filter((k) => OBSERVATIONS[k].class === "contradiction").length;
+            const o = bookReview(b);
+            a.observations += o.observations;
+            a.untouched += o.untouched;
+          }
+          authors.set(name, a);
+        }
+      }
+      const rows = [...authors.values()].map(({ scores, ...a }) => ({
+        ...a, score_avg: scores.length ? Math.round(scores.reduce((x, y) => x + y, 0) / scores.length) : null, score_min: scores.length ? Math.round(Math.min(...scores)) : null,
+      }));
+      const byName = (a, b) => norm(a.name).localeCompare(norm(b.name));
+      const cmp = { name: byName, score: (a, b) => (a.score_avg ?? 999) - (b.score_avg ?? 999), contradictions: (a, b) => b.contradictions - a.contradictions, pending: (a, b) => b.untouched - a.untouched };
+      rows.sort((a, b) => (cmp[p.sort] ?? byName)(a, b) || byName(a, b));
+      return page(rows, p.offset ?? 0, 10);
+    },
     "review.submit"(p) {
       if (me.role === "reader" || fault === "permiso") throw new DemoError("forbidden");
       if (fault === "guardar") throw new DemoError("timeout");

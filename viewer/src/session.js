@@ -228,6 +228,39 @@ export class BookSession {
     return entry;
   }
 
+  /**
+   * Withdraw the person's decision on a target, so it is undecided again. A decision that has not reached the
+   * library yet is simply cancelled here; one the library holds is withdrawn there (its history is kept).
+   */
+  async withdraw(type, id) {
+    const key = keyOf(type, id);
+    const entry = this.local.get(key);
+    if (entry?.state === "sending") await this.queue; // it is on its way: let it land, then withdraw it
+    const pending = this.local.get(key);
+    if (pending) {
+      clearTimeout(pending.timer);
+      this.local.delete(key);
+      dropOutbox(this.id, pending.type, pending.id, pending.at);
+    }
+    setDraft(this.id, type, id, null);
+    const recorded = this.decisions.some((d) => d.mine && sameTarget(d, type, id));
+    if (recorded) {
+      try {
+        await this.app.api.call("review.withdraw", { book: this.id, target_type: type, target_id: id });
+      } catch (err) {
+        if (err?.code !== "not_found") {
+          this.emit();
+          throw err;
+        }
+      }
+      this.confirmed.delete(key);
+      this.decisions = this.decisions.filter((d) => !(d.mine && sameTarget(d, type, id)));
+      // Without a decision of one's own, other people's decisions are hidden again: ask the library afresh.
+      this.refreshReviews();
+    }
+    this.emit("withdrawn", { type, id });
+  }
+
   /** Send now whatever is being held. */
   flush() {
     for (const [key, entry] of this.local) {

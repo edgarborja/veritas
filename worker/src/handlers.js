@@ -80,8 +80,7 @@ export function createHandlers({ library, ledger }) {
       current.set(`book:${bookId}`, book.target_hash);
       for (const c of book.claims) current.set(`claim:${c.id}`, c.target_hash);
     }
-    const latest = new Map();
-    for (const r of ledger.forBook(bookId)) latest.set(`${r.reviewer.pubkey}|${r.target_type}:${r.target_id}`, r);
+    const latest = latestOf(ledger.forBook(bookId));
     return [...latest.values()].map((r) => ({ ...r, stale: current.get(`${r.target_type}:${r.target_id}`) !== r.target_hash }));
   }
 
@@ -93,10 +92,39 @@ export function createHandlers({ library, ledger }) {
 
   /** Latest decision per `${pubkey}|${type}:${id}`. */
   function latestAll() {
+    return latestOf(ledger.all());
+  }
+
+  /** Latest record per reviewer and target; a withdrawal removes the decision (the history stays in the ledger). */
+  function latestOf(records) {
     const latest = new Map();
-    for (const r of ledger.all()) latest.set(`${r.reviewer.pubkey}|${r.target_type}:${r.target_id}`, r);
+    for (const r of records) {
+      const key = `${r.reviewer.pubkey}|${r.target_type}:${r.target_id}`;
+      if (r.decision === "withdrawn") latest.delete(key);
+      else latest.set(key, r);
+    }
     return latest;
   }
+
+  /** Current (non-stale) decisions per target `${type}:${id}`, split into owner and other reviewers. */
+  function currentByTarget(latest, targets) {
+    const owners = new Set(store.config.access.users.filter((u) => roleOf(u) === "owner").map((u) => u.pubkey));
+    const by = new Map();
+    for (const r of latest.values()) {
+      const t = targets.get(r.book);
+      if (!t) continue;
+      const current = r.target_type === "book" ? t.report : t.observations.get(r.target_id);
+      if (r.target_hash !== current) continue;
+      const key = `${r.target_type}:${r.target_id}`;
+      if (!by.has(key)) by.set(key, { book: r.book, owner: null, reviewers: [] });
+      const e = by.get(key);
+      if (owners.has(r.reviewer.pubkey)) e.owner = r.decision === "defer" ? e.owner : r.decision;
+      else e.reviewers.push(r.decision);
+    }
+    return by;
+  }
+  const disputed = (e) =>
+    !e.owner && (e.reviewers.includes("request_more_review") || new Set(e.reviewers.filter((d) => d !== "defer" && d !== "request_more_review")).size > 1);
 
   function progress(bookId, pubkey, latest, targets) {
     const t = targets.get(bookId);
@@ -127,26 +155,20 @@ export function createHandlers({ library, ledger }) {
    * asked for another opinion, and no owner has a current, non-deferred decision on it.
    */
   function awaitingFinal(latest, targets) {
-    const owners = new Set(store.config.access.users.filter((u) => roleOf(u) === "owner").map((u) => u.pubkey));
-    const byTarget = new Map(); // `${type}:${id}` -> current decisions
-    for (const r of latest.values()) {
-      const t = targets.get(r.book);
-      if (!t) continue;
-      const current = r.target_type === "book" ? t.report : t.observations.get(r.target_id);
-      if (r.target_hash !== current) continue;
-      const key = `${r.target_type}:${r.target_id}`;
-      if (!byTarget.has(key)) byTarget.set(key, { book: r.book, reviewers: [], owner: false });
-      const e = byTarget.get(key);
-      if (owners.has(r.reviewer.pubkey)) e.owner ||= r.decision !== "defer";
-      else e.reviewers.push(r.decision);
+    return [...currentByTarget(latest, targets)].filter(([, e]) => disputed(e)).map(([key, e]) => ({ key, book: e.book }));
+  }
+
+  /** Review state of one book's observations across all editors, for the owner's overview. */
+  function bookReview(t, by) {
+    const o = { observations: t.observations.size, untouched: 0, reviewed: 0, disputed: 0, final: 0 };
+    for (const claimId of t.observations.keys()) {
+      const e = by.get(`claim:${claimId}`);
+      if (!e || (!e.owner && !e.reviewers.some((d) => d !== "defer"))) o.untouched++;
+      else if (e.owner) o.final++;
+      else if (disputed(e)) o.disputed++;
+      else o.reviewed++;
     }
-    const waiting = [];
-    for (const [key, e] of byTarget) {
-      if (e.owner) continue;
-      const opinions = new Set(e.reviewers.filter((d) => d !== "defer" && d !== "request_more_review"));
-      if (e.reviewers.includes("request_more_review") || opinions.size > 1) waiting.push({ key, book: e.book });
-    }
-    return waiting;
+    return o;
   }
 
   const RANK = { very_high: 0, high: 1, moderate: 2, low: 3 };
@@ -331,6 +353,127 @@ export function createHandlers({ library, ledger }) {
         else hidden[key] = (hidden[key] ?? 0) + 1;
       }
       return paged(visible, hidden);
+    },
+
+    /**
+     * The owner's overview of the whole library: analysis, alignment and editorial review at a glance.
+     * Observation review states: untouched (no editor has decided), reviewed (editors decided and agree),
+     * disputed (editors disagree or asked for another opinion), final (the owner decided).
+     */
+    async "library.overview"() {
+      const lib = needLib();
+      const targets = library.targets();
+      const latest = latestAll();
+      const by = currentByTarget(latest, targets);
+      const withReport = lib.sources.filter((s) => s.has_report);
+      const review = { observations: 0, untouched: 0, reviewed: 0, disputed: 0, final: 0, reports_final: 0 };
+      const books = [];
+      for (const s of withReport) {
+        const t = targets.get(s.id);
+        if (!t) continue;
+        const o = bookReview(t, by);
+        for (const k of ["observations", "untouched", "reviewed", "disputed", "final"]) review[k] += o[k];
+        if (by.get(`book:${s.id}`)?.owner) review.reports_final++;
+        books.push({ id: s.id, title: s.title, contradictions: s.conflicts?.contradiction ?? 0, ...o });
+      }
+      const bands = [0, 50, 60, 70, 80, 90].map((from, i, a) => ({ from, to: a[i + 1] ?? 101, count: 0 }));
+      let unscored = 0;
+      for (const s of withReport) {
+        if (typeof s.score !== "number") unscored++;
+        else bands.find((b) => s.score >= b.from && s.score < b.to).count++;
+      }
+      const relevance = withReport.reduce((m, s) => ((m[s.relevance ?? "unknown"] = (m[s.relevance ?? "unknown"] ?? 0) + 1), m), {});
+      const conflicts = {};
+      for (const s of withReport) for (const [k, v] of Object.entries(s.conflicts ?? {})) conflicts[k] = (conflicts[k] ?? 0) + v;
+      const people = new Map();
+      for (const r of latest.values()) {
+        const p = people.get(r.reviewer.pubkey) ?? { label: r.reviewer.label, role: roleOf(store.config.access.users.find((u) => u.pubkey === r.reviewer.pubkey)) ?? r.reviewer.role, decided: 0, last_at: 0 };
+        if (r.target_type === "claim" && r.decision !== "defer") p.decided++;
+        p.last_at = Math.max(p.last_at, r.at ?? 0);
+        people.set(r.reviewer.pubkey, p);
+      }
+      const scores = withReport.map((s) => s.score).filter((x) => typeof x === "number");
+      return {
+        sources: lib.sources.length,
+        reports: withReport.length,
+        unanalyzed: lib.sources.length - withReport.length,
+        conflicts,
+        relevance,
+        alignment: { bands, unscored, median: scores.length ? scores.sort((a, b) => a - b)[Math.floor(scores.length / 2)] : null },
+        review,
+        awaiting_final_books: new Set(awaitingFinal(latest, targets).map((w) => w.book)).size,
+        editors: [...people.values()].sort((a, b) => b.decided - a.decided).slice(0, 30),
+        // Books where editors' work is most needed: unreviewed contradictions first, then most untouched observations.
+        needs_review: books
+          .filter((b) => b.untouched > 0)
+          .sort((a, b) => (b.contradictions > 0) - (a.contradictions > 0) || b.untouched - a.untouched)
+          .slice(0, 8),
+      };
+    },
+
+    /** One row per author across the library, paged; the owner's "summary by author". */
+    async "library.authors"(p) {
+      const lib = needLib();
+      const offset = int(p.offset, "offset", 0, 100_000, 0);
+      const sort = oneOf(p.sort, "sort", ["name", "score", "contradictions", "pending"], "name");
+      const targets = library.targets();
+      const by = currentByTarget(latestAll(), targets);
+      const authors = new Map();
+      for (const s of lib.sources) {
+        for (const name of s.authors?.length ? s.authors : ["(sin autor)"]) {
+          const a = authors.get(name) ?? { name, books: 0, reports: 0, scores: [], contradictions: 0, observations: 0, untouched: 0, book_ids: [] };
+          a.books++;
+          a.book_ids.push(s.id); // ids are at most 64 characters; a page still holds at least one author
+          if (s.has_report) {
+            a.reports++;
+            if (typeof s.score === "number") a.scores.push(s.score);
+            a.contradictions += s.conflicts?.contradiction ?? 0;
+            const t = targets.get(s.id);
+            if (t) {
+              const o = bookReview(t, by);
+              a.observations += o.observations;
+              a.untouched += o.untouched;
+            }
+          }
+          authors.set(name, a);
+        }
+      }
+      const rows = [...authors.values()].map(({ scores, ...a }) => ({
+        ...a,
+        score_avg: scores.length ? Math.round(scores.reduce((x, y) => x + y, 0) / scores.length) : null,
+        score_min: scores.length ? Math.round(Math.min(...scores)) : null,
+      }));
+      const cmp = {
+        name: (a, b) => norm(a.name).localeCompare(norm(b.name)),
+        score: (a, b) => (a.score_avg ?? 999) - (b.score_avg ?? 999),
+        contradictions: (a, b) => b.contradictions - a.contradictions,
+        pending: (a, b) => b.untouched - a.untouched,
+      };
+      rows.sort((a, b) => cmp[sort](a, b) || cmp.name(a, b));
+      return page(rows, offset);
+    },
+
+    /** Withdraw the caller's own decision on a target: it no longer counts, and the ledger keeps the history. */
+    async "review.withdraw"(p, ctx) {
+      needLib();
+      const bookId = id(p.book, "book");
+      const targetType = oneOf(p.target_type, "target_type", ["book", "claim"]);
+      if (targetType === undefined) throw bad("target_type is required");
+      const targetId = id(p.target_id, "target_id");
+      const mine = latestOf(ledger.forBook(bookId)).get(`${ctx.sender}|${targetType}:${targetId}`);
+      if (!mine) throw new RpcError("not_found", "you have no decision on that to withdraw");
+      const role = roleOf(ctx.user);
+      return ledger.append({
+        bundle_id: library.currentId,
+        book: bookId,
+        target_type: targetType,
+        target_id: targetId,
+        target_hash: mine.target_hash,
+        decision: "withdrawn",
+        comment: "",
+        final: role === "owner",
+        reviewer: { pubkey: ctx.sender, label: ctx.user?.label ?? "", role },
+      });
     },
 
     /** Remove the caller's own key from the allow list ("Desvincular este dispositivo"). */

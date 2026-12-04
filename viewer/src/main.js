@@ -21,6 +21,7 @@ import { openHelp } from "./views/help.js";
 import { home } from "./views/home.js";
 import { library } from "./views/library.js";
 import { observation } from "./views/observation.js";
+import { overview } from "./views/overview.js";
 
 const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
 // Storage keys carry the application's name: on a shared origin (*.github.io) another page must not collide.
@@ -48,6 +49,12 @@ function startApp({ transport, info, isDemo, technical, unlink }) {
     connection: "ok",
   };
   app.libraryRef = `«${app.libraryName}»`;
+  app.hasOverview = app.role === "owner" && app.can("library.overview");
+  // A fold that opens near the bottom of the screen (or of the help sheet) brings its content into view.
+  document.addEventListener("toggle", (e) => {
+    const d = e.target;
+    if (d instanceof HTMLDetailsElement && d.open) requestAnimationFrame(() => d.scrollIntoView({ block: "nearest" }));
+  }, true);
   app.api = createApi(transport, { pauseMs: isDemo ? 2500 : 8000, onState: (state) => app.setConnection?.(state) });
   app.openHelp = () => openHelp(app);
   app.go = (hash) => (location.hash === hash ? app.rerender() : (location.hash = hash));
@@ -70,7 +77,7 @@ function startApp({ transport, info, isDemo, technical, unlink }) {
           return k === -1 ? `#/libro/${id}` : `#/libro/${id}/revisar/${k + 1}`;
         };
         app.setUnsent?.(app.unsentCount());
-        if (event === "saved") {
+        if (event === "saved" || event === "withdrawn") {
           app.libraryCache?.clear(); // progress changed: lists are fetched afresh
         } else if (event === "failed") {
           toast({ text: entry.comment ? "No se pudo guardar su decisión. Su nota sigue aquí." : "No se pudo guardar su decisión. No se ha perdido.", ms: 0, tone: "warn", actions: [{ label: "Reintentar", run: () => s.retry(`${entry.type}:${entry.id}`) }, { label: "Ver", run: () => app.go(where()) }] });
@@ -115,6 +122,7 @@ function startApp({ transport, info, isDemo, technical, unlink }) {
   const routes = [
     [/^\/$/, (view) => (app.role === "reader" || !app.can("me.summary") ? library(app, view) : home(app, view))],
     [/^\/biblioteca$/, (view) => library(app, view)],
+    [/^\/panorama$/, (view) => (app.hasOverview ? overview(app, view) : location.replace("#/"))],
     [/^\/biblioteca\/(contradicciones|desactualizadas|atencion)$/, (view, flag) => library(app, view, flag)],
     [/^\/libro\/([A-Za-z0-9_-]{1,64})$/, (view, id) => book(app, view, id)],
     [/^\/libro\/([A-Za-z0-9_-]{1,64})\/revisar(?:\/(\d{1,3}))?$/, (view, id, n) => observation(app, view, id, n)],

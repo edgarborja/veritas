@@ -53,7 +53,7 @@ export function library(app, view, flagSlug) {
 
   function place(row) {
     const target = !folds() ? list : !row.has_report ? unanalysed : row.relevance === "low" ? lower : list;
-    target.append(bookRow(app, row, { hideFlag, hideState: hideState() }));
+    target.append(bookRow(app, row, { hideFlag, hideState: hideState(), showScore: state.sort === "score" }));
     return target === list;
   }
   function paintFolds() {
@@ -160,7 +160,7 @@ export function library(app, view, flagSlug) {
   const order = h("span", { class: "list-order" });
   const paintSub = () => {
     sortBtn.textContent = state.sort === "next" ? "Ordenar por título" : "Volver al orden recomendado";
-    order.textContent = state.sort === "next" && decides && state.tab !== "done" ? "Lo más urgente, primero." : "";
+    order.textContent = state.sort === "score" ? "Por valoración orientativa de la IA (borrador), de mayor a menor." : state.sort === "next" && decides && state.tab !== "done" ? "Lo más urgente, primero." : "";
   };
   const tabs = h(
     "div",
@@ -202,7 +202,7 @@ export function library(app, view, flagSlug) {
  * One book: title; a neutral line with what the AI flagged (if anything), author and year; and my state,
  * shown only when it adds something to the tab being looked at.
  */
-export function bookRow(app, row, { hideFlag = false, hideState = null } = {}) {
+export function bookRow(app, row, { hideFlag = false, hideState = null, showScore = false } = {}) {
   const m = row.mine;
   const total = m?.observations ?? totalObservations(row.conflicts);
   let state = null, cls = "";
@@ -212,6 +212,9 @@ export function bookRow(app, row, { hideFlag = false, hideState = null } = {}) {
   else if (m.status === "in_progress") [state, cls] = [total ? dotted(`En curso · ${m.decided} de ${total}`, m.deferred ? `${m.deferred} para después` : null) : "En curso", "going"];
   else if (m.status === "done") [state, cls] = hideState === "done" ? [null, ""] : ["Revisado", "done"];
   else state = hideState === "pending" ? null : "Por revisar";
+
+  // Only the owner receives the number, and only sees it where they asked for it. It is the AI's draft, not a verdict.
+  if (showScore && row.has_report) [state, cls] = [typeof row.score === "number" ? `${Math.round(row.score)} de 100 · borrador` : "Sin valoración", "score"];
 
   const contradictions = row.conflicts?.contradiction ?? 0;
   const flag = contradictions > 0 && !hideFlag ? h("span", { class: "flag" }, h("span", { class: "type-dot tone-red", "aria-hidden": "true" }), app.vocab.classCounts({ contradiction: contradictions })[0]) : null;

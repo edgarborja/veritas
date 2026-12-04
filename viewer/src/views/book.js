@@ -23,6 +23,7 @@ function render(app, view, box, session) {
   const v = app.vocab;
   const decides = app.can("review.submit");
   const total = b.counts?.conflicts ?? 0;
+  const fromOverview = app.lastList === "#/panorama";
   const fromLibrary = app.lastList?.startsWith("#/biblioteca") || app.role === "reader";
 
   const heading = h("h1", { lang: titleLang(s) }, s.title ?? "Libro");
@@ -102,7 +103,7 @@ function render(app, view, box, session) {
 
   clear(
     box,
-    h("a", { class: "back", href: fromLibrary ? (app.lastList ?? "#/biblioteca") : "#/" }, icon("back", 18), fromLibrary ? "Biblioteca" : "Inicio"),
+    h("a", { class: "back", href: fromOverview ? "#/panorama" : fromLibrary ? (app.lastList ?? "#/biblioteca") : "#/" }, icon("back", 18), fromOverview ? "Panorama" : fromLibrary ? "Biblioteca" : "Inicio"),
     h(
       "div",
       { class: "book-grid" },
@@ -112,6 +113,7 @@ function render(app, view, box, session) {
         heading,
         s.original_title ? h("p", { class: "book-original" }, "Título original: ", h("span", { lang: s.language && s.language !== "es" ? s.language : null }, s.original_title)) : null,
         h("p", { class: "book-meta" }, dotted((s.authors ?? []).join(", "), s.year, b.publisher)),
+        editions(s.other_editions),
         h("p", { class: "book-draft" }, h("span", { class: "ai-tag" }, "IA · borrador"), h("span", {}, "Análisis preliminar hecho por IA sobre una muestra del libro. Nadie lo ha aprobado.")),
         coverage,
       ),
@@ -128,6 +130,26 @@ function render(app, view, box, session) {
     ),
   );
   announce(s.title ?? "Libro", heading);
+}
+
+const LANGUAGES = { es: "español", en: "inglés", pt: "portugués", fr: "francés", de: "alemán", it: "italiano" };
+
+/** Only one edition of a work is reviewed; the others are named, discreetly. */
+function editions(list) {
+  const items = (Array.isArray(list) ? list : []).filter((e) => e && (e.year || e.language || e.title));
+  if (!items.length) return null;
+  // With a year: «2004 (español)». Without one, editions in the same language are counted together.
+  const labels = [];
+  const undated = new Map();
+  for (const e of items) {
+    const lang = e.language ? (LANGUAGES[e.language] ?? e.language) : "";
+    if (e.year) labels.push(lang ? `${e.year} (${lang})` : String(e.year));
+    else undated.set(lang, (undated.get(lang) ?? 0) + 1);
+  }
+  for (const [lang, count] of undated) labels.push(`${count === 1 ? "una" : count} ${lang ? `en ${lang}` : "más"}`);
+  const shown = labels.slice(0, 6);
+  const more = labels.length > shown.length ? ` y ${labels.length - shown.length} más` : "";
+  return h("p", { class: "book-editions" }, `Otras ediciones de esta obra no se revisan aquí: ${shown.join(", ")}${more}.`);
 }
 
 /** «Más sobre este libro»: closed by default. */

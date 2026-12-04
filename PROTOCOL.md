@@ -252,6 +252,9 @@ Every list result has the form `{ items, offset, next, total }`. A worker fills 
 | `book.conflicts` | owner, reviewer, reader | `id`, `offset?` | page of conflicts, each with its Bible passages and verse text |
 | `book.claims` | owner, reviewer, reader | `id`, `offset?` | page of evaluated claims |
 | `me.leave` | all | — | `{ left: true }`: removes the caller's own key from the allow list (unlinking a device) |
+| `library.overview` | owner | — | the whole library at a glance: `{ sources, reports, unanalyzed, conflicts, relevance, alignment: { bands: [{from,to,count}], unscored, median }, review: { observations, untouched, reviewed, disputed, final, reports_final }, awaiting_final_books, editors: [{label, role, decided, last_at}], needs_review: [{id, title, contradictions, observations, untouched, reviewed, disputed, final}] }` |
+| `library.authors` | owner | `offset?`, `sort?` (`name` · `score` · `contradictions` · `pending`) | a page of `{ name, books, reports, book_ids, score_avg, score_min, contradictions, observations, untouched }` |
+| `review.withdraw` | owner, reviewer | `book`, `target_type`, `target_id` | the ledger entry (`decision: "withdrawn"`): the caller's decision on that target no longer counts; the history stays. `not_found` if the caller has none |
 | `review.list` | owner, reviewer, reader | `book`, `offset?` | a page `{ book, decisions, hidden, offset, next, total }`: the latest decision of each reviewer on each target of that book, with `stale` (the target changed since) and `mine`. See [independent judgment](#independent-judgment). |
 | `review.submit` | owner, reviewer | `book`, `target_type` (`book` or `claim`), `target_id`, `target_hash`, `decision`, `comment?` | the stored record |
 
@@ -288,3 +291,9 @@ A reviewer does not see other people's decisions on a target until they have a c
 | `no_library` | the worker has not imported a library bundle yet |
 | `not_found` | no such book (with a report) or claim in the current bundle |
 | `stale` | `review.submit` against a target that has changed |
+
+### Observation review states (owner overview)
+
+For each observation, across all editors' current decisions: **untouched** (no editor has decided, or only
+deferred), **reviewed** (editors decided and agree), **disputed** (editors disagree, or one asked for another
+opinion, and the owner has not decided), **final** (the owner decided). A withdrawn decision counts as none.

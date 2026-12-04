@@ -36,6 +36,7 @@ function render(app, view, box, session) {
   let sig = "";
 
   const panel = decidePanel(app, session, { kind: "book", type: "book", id: bookId, hash: session.book.target_hash }, {
+    onWithdrawn: () => (paint(), toast({ text: "Decisión retirada", ms: 6000 })),
     onDecided: (key, decision) => {
       paint();
       heading.focus({ preventScroll: true }); // the heading has just changed: read on from there
