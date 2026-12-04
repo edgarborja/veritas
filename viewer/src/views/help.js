@@ -91,8 +91,8 @@ export function openHelp(app) {
             h("p", {}, "Ninguna decisión es «la buena». Si no lo tiene claro, o no puede comprobar lo que dice el libro, puede elegir «Decidir después» o «Pedir otra opinión»."),
 
             h("h3", {}, "Cómo leer el avance"),
-            h("p", {}, "Arriba de cada observación hay una fila con una marca por observación. Puede tocar cualquiera para ir a ella."),
-            h("ul", { class: "legend" }, PROGRESS_LEGEND.map(([state, text]) => h("li", {}, h("span", { class: `dot ${state} legend-dot`, "aria-hidden": "true", "aria-current": state === "current" ? "step" : null }, h("span", {})), text))),
+            h("p", {}, "Arriba de cada observación hay una barra con todas las del libro, de la más grave a la menos grave, agrupadas por color según su tipo (rojo: posible contradicción; ámbar: tensión; azul: en disputa; gris: poco respaldo). Cada raya es una observación. Toque o arrastre sobre la barra para ir a otra: antes de soltar verá cuál es. Debajo, cada tipo dice cuántas lleva decididas y lleva a la primera pendiente de ese tipo."),
+            h("ul", { class: "legend" }, PROGRESS_LEGEND.map(([state, text]) => h("li", {}, h("span", { class: `tick tick-sample ${state === "current" ? "open current" : state}`, "aria-hidden": "true" }), text))),
             h("p", {}, "Lo que deja para después no se pierde: el libro sigue en curso, y al terminar se le recuerda cuántas quedan."),
 
             h("h3", {}, "Qué pasa con sus decisiones"),

@@ -38,6 +38,9 @@ export function observation(app, view, bookId, nParam) {
   });
 }
 
+/** Type names short enough for the row under the progress bar (the full name is in its aria-label). */
+const SHORT = { contradiction: "Contradicción", tension: "Tensión", disputed: "En disputa", insufficient_support: "Poco respaldo" };
+
 function render(app, view, box, session, i) {
   const bookId = session.id;
   const o = session.observations[i];
@@ -48,31 +51,115 @@ function render(app, view, box, session, i) {
   const url = (k) => (k >= total ? `#/libro/${bookId}/cierre` : `#/libro/${bookId}/revisar/${k + 1}`);
   setPosition(bookId, i);
 
-  // ---- progress. The dots are created once and updated in place, so a repaint never takes the focus away.
-  const dotLinks = session.observations.map((_, k) => h("a", { href: url(k), class: "dot", "data-focus": `dot-${k}`, "aria-current": k === i ? "step" : null }, h("span", {})));
+  // ---- progress: one bar for the whole book, a band per type of observation in order of gravity, one thin mark
+  // per observation (pale: not decided; solid: decided; striped: for later; half solid: to look at again). Tapping or
+  // dragging over it moves to another observation; the types under it lead to the first one still open of each.
+  // Everything is created once and updated in place, so a repaint never takes the focus away.
+  const v = app.vocab;
+  const runs = [];
+  session.observations.forEach((ob, k) => {
+    const last = runs[runs.length - 1];
+    if (last && last.cls === ob.class) last.end = k + 1;
+    else runs.push({ cls: ob.class, start: k, end: k + 1 });
+  });
+  const ticks = session.observations.map((_, k) => h("span", { class: "tick", "data-k": String(k) }));
+  const bands = runs.map((r) => {
+    const band = h("span", { class: `band tone-${v.tone(r.cls)}` }, ticks.slice(r.start, r.end));
+    band.style.flexGrow = String(r.end - r.start); // CSSOM: the page's CSP refuses style attributes
+    return band;
+  });
+  // Separate the marks when there is room for it; with many observations they make one continuous band.
+  const spacing = new ResizeObserver(() => runs.forEach((r, k) => bands[k].classList.toggle("spaced", bands[k].clientWidth / (r.end - r.start) >= 5)));
+  const tip = h("span", { class: "track-tip", hidden: true, "aria-hidden": "true" });
+  const describe = (k) => `Observación ${k + 1} de ${total} · ${v.classLabel(session.observations[k].class)} · ${STATUS_WORD[session.observationStatus(k)]}`;
+  const track = h(
+    "div",
+    { class: "track", role: "slider", tabindex: "0", "data-focus": "track", "aria-label": "Ir a otra observación", "aria-valuemin": "1", "aria-valuemax": String(total), "aria-valuenow": String(i + 1) },
+    h("span", { class: "track-bar" }, bands),
+    tip,
+  );
+  const tickAt = (x) => {
+    const r = track.getBoundingClientRect();
+    const cx = Math.min(Math.max(x, r.left + 1), r.right - 1);
+    const el = document.elementFromPoint(cx, r.top + r.height / 2);
+    if (el?.classList?.contains("tick")) return Number(el.dataset.k);
+    // In a gap between bands: the nearest mark.
+    let best = 0, dist = Infinity;
+    ticks.forEach((t, k) => {
+      const b = t.getBoundingClientRect();
+      const d = Math.abs((b.left + b.right) / 2 - cx);
+      if (d < dist) [best, dist] = [k, d];
+    });
+    return best;
+  };
+  const showTip = (x, k) => {
+    const r = track.getBoundingClientRect();
+    tip.textContent = describe(k);
+    tip.hidden = false;
+    const w = tip.offsetWidth;
+    tip.style.left = `${Math.min(Math.max(x - r.left - w / 2, 0), r.width - w)}px`;
+  };
+  let dragging = false;
+  track.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    track.setPointerCapture(e.pointerId);
+    showTip(e.clientX, tickAt(e.clientX));
+  });
+  track.addEventListener("pointermove", (e) => showTip(e.clientX, tickAt(e.clientX)));
+  track.addEventListener("pointerup", (e) => {
+    if (!dragging) return;
+    dragging = false;
+    const k = tickAt(e.clientX);
+    tip.hidden = true;
+    if (k !== i) app.go(url(k));
+  });
+  track.addEventListener("pointercancel", () => ((dragging = false), (tip.hidden = true)));
+  track.addEventListener("pointerleave", () => !dragging && (tip.hidden = true));
+
+  /** The first observation of a type still to decide, or its first one. */
+  const firstOf = (r) => {
+    for (let k = r.start; k < r.end; k++) if (session.observationStatus(k) !== "decided") return k;
+    return r.start;
+  };
+  const kinds = runs.map((r) => {
+    const a = h("a", { class: `kind tone-${v.tone(r.cls)}`, href: url(firstOf(r)), "aria-current": i >= r.start && i < r.end ? "true" : null });
+    return { r, a };
+  });
   const legend = h("p", { class: "steps-legend" });
   const paintDots = () => {
     const seen = { failed: 0, stale: 0, deferred: 0 };
-    dotLinks.forEach((a, k) => {
+    ticks.forEach((t, k) => {
       const s = session.observationStatus(k);
       if (s in seen) seen[s]++;
-      a.className = `dot ${s}`;
-      const words = `Observación ${k + 1} de ${total}, ${STATUS_WORD[s]}`;
-      a.setAttribute("aria-label", words);
-      a.title = k === i ? `${words} (la que tiene delante)` : words;
+      t.className = `tick ${s}${k === i ? " current" : ""}`;
     });
+    track.setAttribute("aria-valuetext", describe(i));
+    for (const { r, a } of kinds) {
+      let done = 0;
+      for (let k = r.start; k < r.end; k++) if (session.observationStatus(k) === "decided") done++;
+      const n = r.end - r.start;
+      a.href = url(firstOf(r));
+      clear(a, h("span", { class: "type-dot", "aria-hidden": "true" }), h("span", { class: "kind-name" }, SHORT[r.cls] ?? v.classLabel(r.cls)), h("span", { class: "kind-count" }, `${done}/${n}`));
+      a.setAttribute("aria-label", `${v.classLabel(r.cls)}: ${n} ${n === 1 ? "observación" : "observaciones"}, ${done} ${done === 1 ? "decidida" : "decididas"}. Ir a la primera pendiente.`);
+    }
     // States that need attention are also said in words, never by shape or colour alone.
     const text = dotted(seen.failed ? `${seen.failed} sin guardar` : null, seen.stale ? `${seen.stale} para volver a mirar` : null, seen.deferred ? `${seen.deferred} para después` : null);
     if (legend.textContent !== text) legend.textContent = text;
   };
   paintDots();
-  const steps = h(
+  const arrows = h(
     "nav",
-    { class: "steps", "aria-label": "Avance en este libro" },
+    { class: "steps", "aria-label": "Observación anterior y siguiente" },
     i > 0 ? h("a", { class: "step-arrow", href: url(i - 1), "aria-label": "Observación anterior" }, icon("back", 20)) : h("span", { class: "step-arrow off", "aria-hidden": "true" }, icon("back", 20)),
-    h("ol", { class: "dots" }, dotLinks.map((a) => h("li", {}, a))),
     h("span", { class: "steps-count", "aria-hidden": "true" }, `${i + 1} de ${total}`),
     h("a", { class: "step-arrow", href: url(i + 1), "aria-label": i + 1 < total ? "Observación siguiente" : "Cierre del libro" }, icon("next", 20)),
+  );
+  const steps = h(
+    "div",
+    { class: "progress" },
+    track,
+    h("nav", { class: "kinds", "aria-label": "Observaciones por tipo, de la más grave a la menos grave" }, kinds.map(({ a }) => a)),
   );
 
   // ---- the three voices
@@ -147,7 +234,8 @@ function render(app, view, box, session, i) {
 
   clear(
     box,
-    h("div", { class: "review-top" }, h("a", { class: "back", href: `#/libro/${bookId}` }, icon("back", 18), h("span", { class: "back-text", lang: titleLang(source) }, title)), steps),
+    h("div", { class: "review-top" }, h("a", { class: "back", href: `#/libro/${bookId}` }, icon("back", 18), h("span", { class: "back-text", lang: titleLang(source) }, title)), arrows),
+    steps,
     legend,
     heading,
     panel.notice,
@@ -166,11 +254,18 @@ function render(app, view, box, session, i) {
     // Arrows move between observations only from the page itself, the heading or the progress row; anywhere
     // else (a button, a note, a fold) they keep their usual meaning.
     const at = document.activeElement;
-    if (at && at !== document.body && at !== heading && !steps.contains(at)) return;
+    if (at && at !== document.body && at !== heading && !steps.contains(at) && !arrows.contains(at)) return;
     if (e.key === "ArrowLeft" && i > 0) app.go(url(i - 1));
     if (e.key === "ArrowRight") app.go(url(i + 1));
+    if (at !== track) return;
+    // On the bar: Inicio and Fin go to the ends; Re Pág and Av Pág to the previous or next type.
+    const run = runs.findIndex((r) => i >= r.start && i < r.end);
+    const to = { Home: 0, End: total - 1, PageUp: runs[i > runs[run].start ? run : Math.max(run - 1, 0)].start, PageDown: runs[Math.min(run + 1, runs.length - 1)].start }[e.key];
+    if (to !== undefined && to !== i) (e.preventDefault(), app.go(url(to)));
   };
   document.addEventListener("keydown", onKey);
+  spacing.observe(track);
+  view.onLeave(() => spacing.disconnect());
   // Keyboard focus is never hidden behind the bar: the page knows how tall it is (scroll-padding in the CSS).
   const root = document.documentElement;
   const measure = new ResizeObserver(() => root.style.setProperty("--bar-h", `${dock ? dock.offsetHeight : 0}px`));

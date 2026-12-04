@@ -591,6 +591,39 @@ input:focus-visible, textarea:focus-visible { outline-offset: 0; border-radius: 
 .dot.stale span { background: transparent; box-shadow: inset 0 0 0 2px var(--ink); }
 .dot.failed span { background: var(--ink); }
 .dot[aria-current="step"] span { width: 20px; height: 10px; border-radius: 5px; background: var(--accent); box-shadow: none; transform: none; }
+/* Progress bar of a book's observations: one band per type (in order of gravity), one mark per observation.
+   Type is the band's hue; state is the mark's fill: pale (sin ver) · solid (decidida) · diagonal stripes (para
+   después) · top half solid (volver a mirar) · black hairlines (sin guardar). The blue post is the one in front of the reader. */
+.progress { margin-top: var(--s2); }
+.track { position: relative; padding: 10px 0; cursor: pointer; touch-action: none; border-radius: var(--r1); }
+.track:focus-visible { outline-offset: 0; }
+.track-bar { display: flex; gap: 4px; height: 12px; }
+.band { display: flex; min-width: 6px; flex-basis: 0; border-radius: 3px; overflow: visible; --t: var(--grey); }
+.band.tone-red { --t: var(--red); }
+.band.tone-amber { --t: var(--amber); }
+.band.tone-blue { --t: var(--blue); }
+.tick { position: relative; flex: 1 1 0; min-width: 0; background: color-mix(in srgb, var(--t) 34%, var(--paper)); }
+.band .tick:first-child { border-radius: 3px 0 0 3px; }
+.band .tick:last-child { border-radius: 0 3px 3px 0; }
+.band .tick:only-child { border-radius: 3px; }
+.band.spaced { gap: 2px; }
+.band.spaced .tick { border-radius: 2px; }
+.tick.decided { background: var(--t); }
+.tick.deferred { background: repeating-linear-gradient(135deg, var(--t) 0 2px, color-mix(in srgb, var(--t) 34%, var(--paper)) 2px 4px); }
+.tick.stale { background: linear-gradient(to bottom, var(--t) 50%, color-mix(in srgb, var(--t) 34%, var(--paper)) 50%); }
+.tick.failed { background: repeating-linear-gradient(90deg, var(--ink) 0 1px, var(--paper) 1px 2px); }
+.tick.current::after { content: ""; position: absolute; left: 50%; top: -7px; bottom: -7px; width: 5px; transform: translateX(-50%); border-radius: 3px; background: var(--accent); box-shadow: 0 0 0 2px var(--paper); z-index: 1; }
+.track-tip { position: absolute; bottom: calc(100% - 2px); left: 0; z-index: 3; padding: 4px 10px; border-radius: var(--r1); background: var(--night); color: #fff; font: 600 var(--t-small) / 1.3 var(--font-ui); white-space: nowrap; pointer-events: none; box-shadow: var(--shadow-float); }
+.kinds { display: flex; flex-wrap: wrap; gap: 0 var(--s4); font: var(--t-small) / 1.4 var(--font-ui); }
+.kind { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--ink-2); }
+.kind .type-dot { width: 9px; height: 9px; }
+.kind.tone-red .type-dot { background: var(--red); }
+.kind.tone-amber .type-dot { background: var(--amber); }
+.kind.tone-blue .type-dot { background: var(--blue); }
+.kind-count { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.kind[aria-current="true"] { color: var(--ink); font-weight: 600; }
+.kind[aria-current="true"] .kind-name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.tick-sample { display: inline-block; width: 28px; height: 12px; border-radius: 3px; flex: none; --t: var(--red); position: relative; }
 .legend { display: grid; gap: 2px; margin: var(--s2) 0 var(--s3); }
 .legend li { display: flex; align-items: center; gap: var(--s2); min-height: 32px; font: var(--t-ui) / 1.4 var(--font-ui); }
 .legend-dot { width: 28px; height: 24px; flex: none; }
