@@ -18,7 +18,6 @@ import { book } from "./views/book.js";
 import { closing } from "./views/close.js";
 import * as gate from "./views/gate.js";
 import { openHelp } from "./views/help.js";
-import { home } from "./views/home.js";
 import { library } from "./views/library.js";
 import { observation } from "./views/observation.js";
 import { reader } from "./views/reader.js";
@@ -121,7 +120,7 @@ function startApp({ transport, info, isDemo, technical, unlink }) {
   if (app.can("review.submit")) for (const entry of getOutbox()) if (entry?.book && entry?.type && entry?.id) app.session(entry.book).resume(entry);
 
   const routes = [
-    [/^\/$/, (view) => (app.role === "reader" || !app.can("me.summary") ? library(app, view) : home(app, view))],
+    [/^\/$/, (view) => library(app, view)],
     [/^\/biblioteca$/, (view) => library(app, view)],
     [/^\/panorama$/, (view) => (app.hasOverview ? overview(app, view) : location.replace("#/"))],
     [/^\/biblioteca\/(contradicciones|desactualizadas|atencion)$/, (view, flag) => library(app, view, flag)],

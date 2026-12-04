@@ -123,26 +123,22 @@ a { -webkit-tap-highlight-color: transparent; }
   gap: var(--s4);
 }
 /* A library's name can be long: it gives way first, with an ellipsis (the full name is its title). */
-.brand {
-  font: 600 var(--t-read) / 1.2 var(--font-read);
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  flex: 0 1 auto;
-  max-width: 22rem;
-}
-.top nav { display: flex; gap: var(--s1); margin-right: auto; flex: none; }
+.top nav { display: flex; gap: var(--s6); margin-right: auto; min-width: 0; flex: 0 1 auto; }
 .top nav a {
   display: inline-flex;
   align-items: center;
+  gap: var(--s2);
+  white-space: nowrap;
+  flex: none;
   height: 44px;
   padding: 0 var(--s3);
   border-radius: var(--r2);
   color: var(--ink-2);
   font-weight: 500;
 }
+.top nav a .icon { flex: none; }
+.top nav a.brand { font: 600 var(--t-read) / 1.2 var(--font-read); color: var(--ink); min-width: 0; flex: 0 1 auto; max-width: 22rem; }
+.brand-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .top nav a[aria-current="page"] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ink); border-radius: 0; }
 .help-link, .who {
   display: inline-flex;
@@ -970,7 +966,7 @@ a.ov-row:active { background: var(--wash); }
   /* Below two columns, the wide screens take the reading width: one left edge for everything. */
   .page.wide { max-width: calc(var(--w-read) + 2 * var(--gutter)); }
   .top-in { max-width: calc(var(--w-read) + 2 * var(--gutter)); }
-  .brand { max-width: 14rem; }
+  .top nav a.brand { max-width: 14rem; }
   .help-word { display: none; }
   .help-link .icon { display: block; }
   .help-link { padding: 0; justify-content: center; }
@@ -1019,8 +1015,8 @@ a.ov-row:active { background: var(--wash); }
   :root { --t-h1: 1.75rem; --t-h2: 1.3125rem; --top-h: 56px; --gutter: var(--s4); }
   .state-actions .btn { width: 100%; justify-content: center; }
   .top-in { gap: var(--s1); }
-  .brand { display: none; }
-  .top nav { margin-left: calc(-1 * var(--s3)); }
+  .top nav { margin-left: calc(-1 * var(--s3)); gap: var(--s3); }
+  .top nav a.brand { max-width: 10rem; }
   .who { max-width: 11rem; }
   .who.silent .who-name { display: none; }
   .unsent { font-size: 0; gap: 0; width: 44px; justify-content: center; padding: 0; }

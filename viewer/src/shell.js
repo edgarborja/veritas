@@ -7,7 +7,6 @@ const $ = (id) => document.getElementById(id);
 // ------------------------------------------------------------------ header
 
 export function renderHeader(app) {
-  const home = app.role === "reader" ? null : h("a", { href: "#/", "data-nav": "home" }, "Inicio");
   // The header shows only the person's name. What they can do is explained in «Ayuda».
   const state = h("span", { class: "who-state" });
   const who = h(
@@ -24,8 +23,13 @@ export function renderHeader(app) {
     h(
       "div",
       { class: "top-in" },
-      h("a", { class: "brand", href: "#/", title: app.libraryName }, app.libraryName),
-      h("nav", { "aria-label": "Secciones" }, home, app.hasOverview ? h("a", { href: "#/panorama", "data-nav": "overview" }, "Panorama") : null, h("a", { href: "#/biblioteca", "data-nav": "library" }, "Biblioteca")),
+      // Two places: the library (its name, the start page) and, for those who have it, the overview.
+      h(
+        "nav",
+        { "aria-label": "Secciones" },
+        h("a", { class: "brand", href: "#/biblioteca", title: app.libraryName, "data-nav": "library" }, icon("library", 22), h("span", { class: "brand-name" }, app.libraryName)),
+        app.hasOverview ? h("a", { href: "#/panorama", "data-nav": "overview" }, icon("overview", 22), h("span", {}, "Panorama")) : null,
+      ),
       unsent,
       h("button", { class: "help-link", type: "button", "aria-haspopup": "dialog", "aria-label": "Ayuda", onclick: () => app.openHelp() }, h("span", { class: "help-word" }, "Ayuda"), icon("help", 22)),
       who,
@@ -47,7 +51,7 @@ export function renderHeader(app) {
 }
 
 export function markNav(section) {
-  for (const a of document.querySelectorAll("#top nav a")) {
+  for (const a of document.querySelectorAll("#top [data-nav]")) {
     if (a.dataset.nav === section) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
@@ -139,7 +143,7 @@ export function load(app, view, container, { kind, task, render, home = true }) 
 export function problem(app, err, { retry, home = true, status = null } = {}) {
   const code = err?.code;
   const lib = app.libraryRef;
-  const back = home ? h("a", { class: "btn quiet", href: "#/" }, "Volver al inicio") : null;
+  const back = home ? h("a", { class: "btn quiet", href: "#/biblioteca" }, "Volver a la biblioteca") : null;
   const again = retry ? h("button", { class: "btn primary", type: "button", "data-focus": "retry", onclick: retry }, "Reintentar") : null;
   let title, body, actions;
   if (silent(err)) {
@@ -153,7 +157,7 @@ export function problem(app, err, { retry, home = true, status = null } = {}) {
   } else if (code === "forbidden") {
     title = "Su invitación no permite esta acción.";
     body = "Si cree que debería poder hacerlo, hable con la persona responsable de la biblioteca.";
-    actions = [h("a", { class: "btn primary", href: "#/" }, "Volver")];
+    actions = [h("a", { class: "btn primary", href: "#/biblioteca" }, "Volver a la biblioteca")];
   } else if (code === "not_found") {
     title = "Este libro no está disponible.";
     body = "Puede que ya no esté en la biblioteca o que todavía no tenga informe.";

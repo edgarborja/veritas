@@ -191,7 +191,7 @@ export function library(app, view, flagSlug) {
 
   append(
     view.el,
-    flagged ? h("a", { class: "back", href: "#/" }, icon("back", 18), "Inicio") : null,
+    flagged ? h("a", { class: "back", href: "#/biblioteca" }, icon("back", 18), "Toda la biblioteca") : null,
     heading,
     flagged ? null : h("div", { class: "list-tools" }, h("div", { class: "search" }, icon("search", 18), search), decides ? tabs : null),
     h("div", { class: "list-sub" }, h("span", { class: "list-about" }, count, flagged ? null : order), flagged ? null : sortBtn),

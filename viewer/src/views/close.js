@@ -117,7 +117,7 @@ function render(app, view, box, session) {
     clear(
       finish,
       finished || (decides && !p.open && p.deferred && report === "decided")
-        ? h("div", { class: "state-actions" }, h("button", { class: "btn primary large", type: "button", onclick: nextBook }, "Siguiente libro"), h("a", { class: "btn quiet", href: "#/" }, "Volver al inicio"))
+        ? h("div", { class: "state-actions" }, h("button", { class: "btn primary large", type: "button", onclick: nextBook }, "Siguiente libro"), h("a", { class: "btn quiet", href: "#/biblioteca" }, "Volver a la biblioteca"))
         : null,
       h("p", { class: "book-tools" }, h("button", { class: "link with-icon", type: "button", onclick: (e) => printReport(app, session, e.currentTarget) }, icon("print", 18), h("span", {}, decides ? "Imprimir el informe con sus decisiones" : "Imprimir el informe"))),
     );

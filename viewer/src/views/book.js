@@ -135,7 +135,7 @@ function render(app, view, box, session) {
 
   clear(
     box,
-    h("a", { class: "back", href: fromOverview ? "#/panorama" : fromLibrary ? (app.lastList ?? "#/biblioteca") : "#/" }, icon("back", 18), fromOverview ? "Panorama" : fromLibrary ? "Biblioteca" : "Inicio"),
+    h("a", { class: "back", href: fromOverview ? "#/panorama" : (app.lastList ?? "#/biblioteca") }, icon("back", 18), fromOverview ? "Panorama" : "Biblioteca"),
     h(
       "div",
       { class: "book-grid" },
