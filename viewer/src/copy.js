@@ -108,14 +108,14 @@ export const totalObservations = (conflicts) => Object.entries(conflicts ?? {}).
  */
 export const DECIDE = {
   claim: {
-    question: "¿Es correcta esta observación?",
-    rule: "Es correcta si el libro dice eso y el pasaje plantea de verdad esa dificultad.",
+    question: "¿Tiene razón la IA?",
+    rule: "No juzga al libro: juzga si la observación de la IA es acertada (el libro dice eso y el pasaje plantea esa dificultad).",
     options: [
-      { id: "agree", main: "Sí", sub: "es correcta" },
-      { id: "revise", main: "En parte", sub: "hay que corregirla", prompt: "¿Qué habría que corregir?", required: true },
-      { id: "disagree", main: "No", sub: "no es correcta", prompt: "¿Por qué no es correcta?", required: true },
+      { id: "agree", main: "Sí", sub: "la IA tiene razón" },
+      { id: "revise", main: "En parte", sub: "hay que matizar la observación", prompt: "¿Qué habría que matizar o corregir en la observación?", required: true },
+      { id: "disagree", main: "No", sub: "la IA se equivocó", prompt: "¿En qué se equivocó la IA?", required: true },
     ],
-    said: { agree: "Sí, es correcta", revise: "En parte: hay que corregirla", disagree: "No es correcta", defer: "Decidir después", request_more_review: "Pedir otra opinión" },
+    said: { agree: "Sí, la IA tiene razón", revise: "En parte: hay que matizar la observación", disagree: "No, la IA se equivocó", defer: "Decidir después", request_more_review: "Pedir otra opinión" },
   },
   book: {
     question: "¿El informe describe bien este libro?",
@@ -131,6 +131,25 @@ export const DECIDE = {
   short: { agree: "Sí", revise: "En parte", disagree: "No", defer: "Decidir después", request_more_review: "Pedir otra opinión" },
   notePrompt: { agree: "Nota (opcional)", request_more_review: "¿Qué debería mirar la otra persona? (opcional)", defer: "Nota (opcional)" },
 };
+
+/** What the AI claims, by type of observation: said above the question so the reviewer knows what «Sí» confirms. */
+const CLAIMED = {
+  contradiction: ["La IA dice que esta afirmación del libro contradice el pasaje bíblico.", "sí lo contradice"],
+  tension: ["La IA dice que esta afirmación del libro es difícil de conciliar con el pasaje bíblico.", "sí cuesta conciliarlos"],
+  disputed: ["La IA dice que este punto está en disputa: lectores atentos de la Biblia lo entienden de maneras distintas.", "sí es un punto en disputa"],
+  insufficient_support: ["La IA dice que el libro afirma esto con más seguridad de la que permiten los textos que cita.", "sí le falta respaldo"],
+};
+
+/** The decision words for one observation, naming what the AI claims for its type. */
+export function claimWords(cls) {
+  const [claimed, yes] = CLAIMED[cls] ?? [null, null];
+  if (!claimed) return DECIDE.claim;
+  return {
+    ...DECIDE.claim,
+    claimed,
+    options: DECIDE.claim.options.map((o) => (o.id === "agree" ? { ...o, sub: yes } : o)),
+  };
+}
 
 /** The states of an observation in the progress row, in words (screen readers, tooltips, «Ayuda»). */
 export const STATUS_WORD = { decided: "decidida", deferred: "para después", stale: "para volver a mirar", failed: "sin guardar", open: "sin ver" };

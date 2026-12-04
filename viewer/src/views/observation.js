@@ -114,7 +114,7 @@ function render(app, view, box, session, i) {
   );
 
   // ---- decision
-  const target = { kind: "claim", type: "claim", id: o.claim_id, hash: o.target_hash };
+  const target = { kind: "claim", type: "claim", id: o.claim_id, hash: o.target_hash, class: o.class };
   const after = () => {
     const k = session.firstOpen(i + 1);
     return k === -1 || k === i ? total : k;

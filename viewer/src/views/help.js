@@ -77,7 +77,7 @@ export function openHelp(app) {
         ? null
         : [
             h("h3", {}, "Qué significa cada decisión"),
-            h("p", {}, `La regla es una sola: ${DECIDE.claim.rule.charAt(0).toLowerCase()}${DECIDE.claim.rule.slice(1)}`),
+            h("p", {}, `La regla es una sola. ${DECIDE.claim.rule}`),
             h(
               "dl",
               { class: "glossary" },

@@ -209,7 +209,7 @@ export function welcome(app, onStart) {
         {},
         reader
           ? "Puede consultar los libros, sus informes y las decisiones finales que ya se han tomado."
-          : "Su tarea es indicar, una por una, si cada observación es correcta. No se le pide juzgar el libro entero: solo leer el pasaje y decir lo que ve.",
+          : "Su tarea es indicar, una por una, si la IA tiene razón en cada observación. No se le pide juzgar el libro ni si su autor tiene razón: solo leer lo que el libro dice y el pasaje, y decir si la observación de la IA es acertada.",
       ),
       h("p", {}, "La Escritura es la autoridad final. Esta herramienta solo ayuda a mirar con atención."),
       h("div", { class: "state-actions" }, h("button", { class: "btn primary large", type: "button", onclick: onStart }, reader ? "Ver la biblioteca" : "Empezar")),

@@ -6,7 +6,7 @@
 // Repainting never strands the keyboard: nothing is redrawn unless what it shows changed, and focus returns
 // to the same control (data-focus) or to the logical next one.
 
-import { DECIDE, ROLE_AS_AUTHOR } from "../copy.js";
+import { DECIDE, ROLE_AS_AUTHOR, claimWords } from "../copy.js";
 import { clear, fmtDate, h } from "../dom.js";
 import { setDraft } from "../store.js";
 
@@ -19,7 +19,7 @@ let serial = 0;
  * next: { label, run } — the single main button shown once this target is decided.
  */
 export function decidePanel(app, session, target, { onDecided, onWithdrawn, next }) {
-  const words = DECIDE[target.kind];
+  const words = target.kind === "claim" ? claimWords(target.class) : DECIDE[target.kind];
   const uid = `d${++serial}`;
   const bar = h("section", { class: "decide", "aria-label": "Su decisión" });
   const notice = h("div", { class: "decide-notice" });
@@ -295,7 +295,7 @@ export function decidePanel(app, session, target, { onDecided, onWithdrawn, next
 
     clear(
       bar,
-      h("div", { class: "ask" }, h("p", { class: "question" }, words.question), h("p", { class: "rule" }, words.rule), app.role === "owner" ? h("p", { class: "rule" }, "Su decisión es la final para esta biblioteca.") : null),
+      h("div", { class: "ask" }, words.claimed ? h("p", { class: "claimed" }, words.claimed) : null, h("p", { class: "question" }, words.question), h("p", { class: "rule" }, words.rule), app.role === "owner" ? h("p", { class: "rule" }, "Su decisión es la final para esta biblioteca.") : null),
       choices,
       compose,
       h(
