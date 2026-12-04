@@ -55,6 +55,7 @@ export const PERMISSIONS = {
   "book.get": ["owner", "reviewer", "reader"],
   "book.conflicts": ["owner", "reviewer", "reader"],
   "book.claims": ["owner", "reviewer", "reader"],
+  "book.details": ["owner", "reviewer", "reader"],
   "review.list": ["owner", "reviewer", "reader"],
   "me.summary": ["owner", "reviewer", "reader"],
   "me.leave": ["owner", "reviewer", "reader", "agent"],

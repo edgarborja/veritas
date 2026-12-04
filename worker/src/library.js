@@ -25,6 +25,52 @@ function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
+// A book reaches the viewer in two parts, so that it fits in relay messages however long the report is:
+//   book.get     → the header: the report's summary, thesis and warnings, the rubric ratings, and the book's totals
+//                  (`indicators`), enough to judge the book at a glance;
+//   book.details → the rest of the report and the reasons behind each rating, as a paged list.
+// Claims and conflicts are paged on their own (book.claims, book.conflicts).
+export const HEAD_REPORT = ["summary", "thesis", "critical_warnings"];
+
+const tally = (items, key, none) => {
+  const out = {};
+  for (const x of items) {
+    const k = x?.[key] ?? none;
+    out[k] = (out[k] ?? 0) + 1;
+  }
+  return out;
+};
+
+/** The book's totals: how its evaluated claims and observations are distributed. Computed, never stored. */
+export function indicators(book) {
+  const claims = book.claims ?? [];
+  return {
+    claims: claims.length,
+    observations: (book.conflicts ?? []).length,
+    conflict_classes: tally(claims, "conflict_class", "none"),
+    evidence_classes: tally(claims, "evidence_class", "unresolved"),
+    argument_validity: tally(claims, "argument_validity", "unknown"),
+  };
+}
+
+/** Split a book file into its header and its paged details (see above). */
+export function splitBook(book) {
+  const { claims, conflicts, report = {}, rubric = [], ...rest } = book;
+  const head = {
+    ...rest,
+    report: Object.fromEntries(HEAD_REPORT.filter((k) => report[k] !== undefined).map((k) => [k, report[k]])),
+    rubric: rubric.map((d) => ({ id: d.id, rating: d.rating ?? null, ...(d.weight !== undefined ? { weight: d.weight } : {}) })),
+    indicators: indicators(book),
+    counts: { claims: (claims ?? []).length, conflicts: (conflicts ?? []).length },
+  };
+  const details = [
+    ...Object.keys(report).filter((k) => !HEAD_REPORT.includes(k)).map((k) => ({ kind: "report", key: k, value: report[k] })),
+    ...rubric.filter((d) => d.positive || d.negative || d.claim_ids?.length)
+      .map((d) => ({ kind: "rubric", id: d.id, positive: d.positive ?? null, negative: d.negative ?? null, claim_ids: d.claim_ids ?? [] })),
+  ];
+  return { head, details };
+}
+
 /** Throws with a list of problems if the directory is not a valid bundle. Returns the parsed library.json. */
 export function validateBundle(dir) {
   const problems = [];
@@ -61,9 +107,10 @@ export function validateBundle(dir) {
         else if (claimHash.get(k.claim_id) !== k.target_hash) problems.push(`${s.id}: observation ${k.claim_id} hash differs from its claim's`);
       }
       // Each of these is sent alone in one relay message, so each must fit in one (book.get also carries the source row).
-      const { claims, conflicts, ...head } = b;
+      const { head, details } = splitBook(b);
       head.__source = s;
-      for (const [what, item] of [["book header", head], ...(conflicts ?? []).map((c) => ["conflict", c]), ...(claims ?? []).map((c) => ["claim", c])]) {
+      const { claims, conflicts } = b;
+      for (const [what, item] of [["book header", head], ...details.map((d) => ["report part", d]), ...(conflicts ?? []).map((c) => ["conflict", c]), ...(claims ?? []).map((c) => ["claim", c])]) {
         if (size(item) > MAX_ITEM_BYTES) problems.push(`${s.id}: a ${what} is ${size(item)} bytes; at most ${MAX_ITEM_BYTES} fit in one message`);
       }
     }

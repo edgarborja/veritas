@@ -16,7 +16,7 @@ import { buildPairingUrl, parsePairingUrl } from "../shared/pairing.js";
 import { Store } from "../worker/src/config.js";
 import { createHandlers } from "../worker/src/handlers.js";
 import { Ledger } from "../worker/src/ledger.js";
-import { Library, validateBundle } from "../worker/src/library.js";
+import { Library, splitBook, validateBundle } from "../worker/src/library.js";
 import { startWorker } from "../worker/src/worker.js";
 import { makeBundle } from "./fixtures/make-bundle.mjs";
 
@@ -177,6 +177,9 @@ test("a reader can browse the library, a book, and paged conflicts and claims", 
   const book = await reader.call("book.get", { id: "S-test-a" });
   assert.equal(book.counts.claims, 32);
   assert.equal(book.claims, undefined, "claims are paged separately");
+  assert.deepEqual(book.indicators.conflict_classes, { contradiction: 1, none: 31 }, "the header carries the book's totals");
+  assert.equal(book.indicators.claims, 32);
+  assert.deepEqual(book.rubric, [{ id: "alignment", rating: 2 }], "ratings travel in the header");
   const conflicts = await reader.call("book.conflicts", { id: "S-test-a" });
   assert.equal(conflicts.items[0].passages[0].verses[0].text, "Texto de versículo de prueba.");
   // 32 claims of ~3 KB do not fit in one message: they come in pages.
@@ -357,6 +360,38 @@ test("a device can unlink itself, and is then a stranger", async () => {
   assert.deepEqual(await r.call("me.leave"), { left: true });
   await settle(50);
   await assert.rejects(r.call("info", undefined, { timeoutMs: 600 }), { code: "timeout" });
+});
+
+test("a long report is split: a small header with the totals, the rest paged in book.details", async () => {
+  // Synthetic: a report and rubric reasons far longer than one relay message, like a full-reading report.
+  const dir = makeBundle(join(home, "long-report"), { bundleId: "VLB-longreport00001" });
+  const p = join(dir, "books", "S-test-a.json");
+  const b = JSON.parse(readFileSync(p, "utf8"));
+  const prose = (k) => `Texto sintético ${k}. ${"y".repeat(1800)}`;
+  b.report = { ...b.report, critical_warnings: ["Advertencia sintética."], method: prose("método"),
+    limitations: [prose("l1"), prose("l2")], strengths: [prose("f1")], weaknesses: [prose("d1")], contributions: [prose("a1")] };
+  b.rubric = Array.from({ length: 8 }, (_, i) => ({ id: `dim${i}`, rating: i % 5, positive: prose(`p${i}`), negative: prose(`n${i}`), claim_ids: ["C01"] }));
+  writeFileSync(p, JSON.stringify(b));
+  assert.ok(Buffer.byteLength(JSON.stringify(b.report)) + Buffer.byteLength(JSON.stringify(b.rubric)) > LIMITS.maxPlaintextBytes);
+  validateBundle(dir); // would have been refused when the whole report travelled in the header
+
+  const { head, details } = splitBook(b);
+  assert.ok(Buffer.byteLength(JSON.stringify(head)) < 4000, "the header stays small");
+  assert.deepEqual(Object.keys(head.report).sort(), ["critical_warnings", "summary", "thesis"]);
+  assert.ok(head.rubric.every((d) => d.positive === undefined && typeof d.rating === "number"));
+  assert.equal(head.indicators.observations, 1);
+  const parts = details.filter((d) => d.kind === "report").map((d) => d.key).sort();
+  assert.deepEqual(parts, ["contributions", "limitations", "method", "strengths", "weaknesses"]);
+  assert.equal(details.filter((d) => d.kind === "rubric").length, 8, "every rating's reasons are there");
+});
+
+test("book.details pages the rest of the report", async () => {
+  const reader = userWithRole("reader");
+  assert.ok((await reader.call("info")).methods.includes("book.details"));
+  const pg = await reader.call("book.details", { id: "S-test-a" });
+  assert.equal(pg.next, null);
+  assert.equal(pg.total, pg.items.length);
+  await assert.rejects(reader.call("book.details", { id: "S-test-b" }), { code: "not_found" });
 });
 
 test("an observation whose hash differs from its claim's is refused at import", async () => {

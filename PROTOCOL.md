@@ -182,7 +182,7 @@ Workers in the field run old versions. The viewer is updated centrally and moves
 
 ```json
 { "app": "veritas", "name": "Biblioteca de Ana", "version": "0.1.0", "protocol": 1, "role": "reviewer", "label": "portátil",
-  "methods": ["info", "library.summary", "library.list", "book.get", "book.conflicts", "book.claims", "review.list", "review.submit"],
+  "methods": ["info", "library.summary", "library.list", "book.get", "book.details", "book.conflicts", "book.claims", "review.list", "review.submit"],
   "library": { "bundle_id": "VLB-…", "name": "…", "generated_at": "…", "notice": "…", "sources": 128, "reports": 115 },
   "framework": { "…": "labels, see BUNDLE.md" }, "time": 1790000000000 }
 ```
@@ -248,7 +248,8 @@ Every list result has the form `{ items, offset, next, total }`. A worker fills 
 | `library.summary` | owner, reviewer, reader | — | `{ sources, reports, pending, claims, conflicts: {class: n}, relevance: {band: n}, reviewed_books }` |
 | `library.list` | owner, reviewer, reader | `offset?`, `q?` (title, original title, author or id; accents ignored), `tab?` (`pending`, `done`, `all`), `flag?` (`contradiction`, `stale`, `attention` — owner only), `sort?` (`next` default, `title`, `score`, `conflicts`, `relevance`), `relevance?`, `conflict?`, `only_reports?` | page of source rows (BUNDLE.md), each with `mine` (the caller's progress, below) |
 | `me.summary` | owner, reviewer, reader | — | `{ name, role, books: { done, in_progress, pending, unanalyzed }, stale_decisions, contradiction_books_open, next }`; the owner also gets `awaiting_final` and `awaiting_final_books` |
-| `book.get` | owner, reviewer, reader | `id` | the book file without `claims` and `conflicts`, plus `source` (its row) and `counts: { claims, conflicts }` |
+| `book.get` | owner, reviewer, reader | `id` | the book's header: the book file without `claims` and `conflicts`, with `report` reduced to `summary`, `thesis` and `critical_warnings` and `rubric` reduced to `{ id, rating, weight? }`; plus `source` (its row), `counts: { claims, conflicts }` and `indicators: { claims, observations, conflict_classes, evidence_classes, argument_validity }` (counts over the book's evaluated claims; a claim without a class counts as `none` / `unresolved` / `unknown`). Small enough for one message however long the report |
+| `book.details` | owner, reviewer, reader | `id`, `offset?` | page of the rest of the report: items `{ kind: "report", key, value }` (each remaining report section) and `{ kind: "rubric", id, positive, negative, claim_ids }` (the reasons behind each rating). Fetched when the reader asks for them |
 | `book.conflicts` | owner, reviewer, reader | `id`, `offset?` | page of conflicts, each with its Bible passages and verse text |
 | `book.claims` | owner, reviewer, reader | `id`, `offset?` | page of evaluated claims |
 | `me.leave` | all | — | `{ left: true }`: removes the caller's own key from the allow list (unlinking a device) |

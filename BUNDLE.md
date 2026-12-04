@@ -9,8 +9,10 @@ The worker validates it and refuses it whole if anything is malformed. Bundles a
 ```
 
 Identifiers (`bundle_id`, source ids, claim ids) match `^[A-Za-z0-9_-]{1,64}$`. Each file is at most 2 MB.
-Each single conflict, claim, source row, and a book file without its `claims` and `conflicts`, must stay under 19 KB of
-JSON, because each is sent in one relay message (PROTOCOL.md, large payloads). Import refuses larger items. Each observation's `target_hash` must equal its claim's.
+Each single conflict, claim, source row, report section and rubric entry, and the book's header (the book file without
+its `claims`, `conflicts`, long report sections and rubric reasons: see `book.get` in PROTOCOL.md), must stay under 19 KB
+of JSON, because each is sent in one relay message (PROTOCOL.md, large payloads). The report as a whole may be longer: the
+worker sends `summary`, `thesis`, `critical_warnings` and the ratings in the header and the rest through `book.details`. Import refuses larger items. Each observation's `target_hash` must equal its claim's.
 Unknown fields are kept and ignored. Text fields are shown as plain text, never as HTML.
 `title` is the title shown to readers (in the viewer's language); when it is a translation, `original_title` keeps the
 title as printed and `title_source` says where the translation came from.

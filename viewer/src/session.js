@@ -113,9 +113,42 @@ export class BookSession {
     this.reviewsReady = null;
     this.claimsReady = null;
     this.claims = null;
+    this.detailsReady = null;
+    this.detailsLoaded = false;
     this.confirmed.clear();
     await this.load();
     await Promise.all([this.observationsReady, this.reviewsReady]);
+  }
+
+  /**
+   * The rest of the report and the reasons behind each rating (`book.details`, paged), merged into `this.book`.
+   * A worker without that method already sends everything in the header.
+   */
+  loadDetails(opts) {
+    if (!this.detailsReady) {
+      const p = (async () => {
+        await this.load(opts);
+        if (this.app.can("book.details")) {
+          const items = [];
+          await this.app.api.all("book.details", { id: this.id }, (page) => items.push(...page), opts);
+          const report = { ...(this.book.report ?? {}) };
+          const reasons = new Map();
+          for (const d of items) {
+            if (d?.kind === "report" && typeof d.key === "string") report[d.key] = d.value;
+            else if (d?.kind === "rubric" && d.id) reasons.set(d.id, d);
+          }
+          const rubric = (this.book.rubric ?? []).map((r) => {
+            const { kind, id, ...why } = reasons.get(r.id) ?? {};
+            return { ...r, ...why };
+          });
+          this.book = { ...this.book, report, rubric };
+        }
+        this.detailsLoaded = true;
+      })();
+      this.detailsReady = p;
+      p.catch(() => this.detailsReady === p && (this.detailsReady = null));
+    }
+    return this.detailsReady;
   }
 
   loadClaims() {

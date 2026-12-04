@@ -187,7 +187,7 @@ export function createDemo(search) {
   const methods = {
     info() {
       const role = me.role;
-      const all = ["info", "library.summary", "library.list", "me.summary", "me.leave", "book.get", "book.conflicts", "book.claims", "review.list", "review.submit", "review.withdraw"];
+      const all = ["info", "library.summary", "library.list", "me.summary", "me.leave", "book.get", "book.details", "book.conflicts", "book.claims", "review.list", "review.submit", "review.withdraw"];
       if (role === "owner") all.push("library.overview", "library.authors");
       return {
         app: "veritas", name: "Biblioteca de ejemplo", version: "demo", protocol: 1, role, label: me.label,
@@ -229,9 +229,15 @@ export function createDemo(search) {
     "book.get"(p) {
       if (fault === "error") throw new DemoError("internal");
       const b = withReport(p.id);
+      // Like the real worker: the header has the summary, thesis, warnings, ratings and totals; the rest is in book.details.
+      const { summary, thesis, critical_warnings } = b.report;
+      const all = claims(b);
+      const tally = (key, none) => all.reduce((o, c) => ((o[c[key] ?? none] = (o[c[key] ?? none] ?? 0) + 1), o), {});
       const res = {
-        id: b.id, source: row(b), target_hash: hash(b.id, b.id), report: b.report,
-        rubric: b.rubricIds.map((id, i) => ({ id, rating: b.ratings[i], positive: "Evidencia de ejemplo a favor.", negative: "Evidencia de ejemplo en contra.", claim_ids: [] })),
+        id: b.id, source: row(b), target_hash: hash(b.id, b.id), report: { summary, thesis, critical_warnings },
+        rubric: b.rubricIds.map((id, i) => ({ id, rating: b.ratings[i] })),
+        indicators: { claims: all.length, observations: b.obs.length, conflict_classes: tally("conflict_class", "none"),
+          evidence_classes: tally("evidence_class", "unresolved"), argument_validity: tally("argument_validity", "unknown") },
         score_status: "draft", relevance: b.relevance, depth: "moderate", policy_version: "demo", publisher: b.publisher ?? "Ediciones de ejemplo",
         coverage: { sections_read: ["Introducción", "Capítulo 1", "Capítulo 4", "Capítulo 8", "Capítulo 12"], notes: "Se leyeron la introducción y los capítulos 1, 4, 8 y 12: unas 70 de 260 páginas. Lo que el libro dice en el resto no se evaluó." },
         counts: { claims: b.obs.length + PLAIN_CLAIMS.length, conflicts: b.obs.length },
@@ -244,6 +250,15 @@ export function createDemo(search) {
       return page(conflicts(withReport(p.id)), p.offset ?? 0, 4);
     },
     "book.claims": (p) => page(claims(withReport(p.id)), p.offset ?? 0, 8),
+    "book.details"(p) {
+      const b = withReport(p.id);
+      const head = ["summary", "thesis", "critical_warnings"];
+      const items = [
+        ...Object.keys(b.report).filter((k) => !head.includes(k)).map((k) => ({ kind: "report", key: k, value: b.report[k] })),
+        ...b.rubricIds.map((id) => ({ kind: "rubric", id, positive: "Evidencia de ejemplo a favor.", negative: "Evidencia de ejemplo en contra.", claim_ids: [] })),
+      ];
+      return page(items, p.offset ?? 0, 3);
+    },
     "review.list"(p) {
       const all = latest(p.book).map((r) => ({ ...r, stale: !current(r), mine: r.reviewer.pubkey === me.pubkey }));
       // Paged like the real thing: the same `hidden` travels with every page.

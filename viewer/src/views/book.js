@@ -27,6 +27,8 @@ function render(app, view, box, session) {
   const fromLibrary = app.lastList?.startsWith("#/biblioteca") || app.role === "reader";
 
   const heading = h("h1", { lang: titleLang(s) }, s.title ?? "Libro");
+  const full = b.coverage?.full_reading === true; // the whole text was read (Pass 2), not a sample
+  const readPart = full ? "en la lectura completa" : "en las partes leídas";
 
   // ---- what was read: always in sight, because everything below depends on it
   const sections = b.coverage?.sections_read ?? [];
@@ -39,7 +41,7 @@ function render(app, view, box, session) {
   );
   /** «Según las partes leídas: … ¿Qué se leyó?» in front of what the AI concludes about the book. */
   const fromSample = () =>
-    h("p", { class: "from-sample" }, "Según las partes leídas. ", h("button", { class: "link", type: "button", onclick: () => (coverage.scrollIntoView({ block: "center", behavior: "smooth" }), focusText(coverage)) }, "¿Qué se leyó?"));
+    h("p", { class: "from-sample" }, full ? "Según la lectura completa del libro. " : "Según las partes leídas. ", h("button", { class: "link", type: "button", onclick: () => (coverage.scrollIntoView({ block: "center", behavior: "smooth" }), focusText(coverage)) }, "¿Qué se leyó?"));
 
   // ---- the review card (the one main button of this screen)
   const card = h("aside", { class: "review-card", "aria-label": "Revisión de este libro" });
@@ -67,8 +69,8 @@ function render(app, view, box, session) {
       h(
         "div",
         { class: "review-text" },
-        h("p", { class: "review-count" }, total ? (decides && !done ? `${n(total, "observación", "observaciones")} por revisar` : n(total, "observación", "observaciones")) : "Sin observaciones en las partes leídas"),
-        total ? h("p", { class: "review-kinds" }, counts.map((c, k) => [k ? h("span", { class: "sep" }, " · ") : null, h("span", { class: "nowrap" }, c)])) : h("p", { class: "review-kinds" }, "El análisis no señaló ninguna. Lo que el libro dice en el resto no se evaluó."),
+        h("p", { class: "review-count" }, total ? (decides && !done ? `${n(total, "observación", "observaciones")} por revisar` : n(total, "observación", "observaciones")) : `Sin observaciones ${readPart}`),
+        total ? h("p", { class: "review-kinds" }, counts.map((c, k) => [k ? h("span", { class: "sep" }, " · ") : null, h("span", { class: "nowrap" }, c)])) : h("p", { class: "review-kinds" }, full ? "El análisis no señaló ninguna en todo el libro." : "El análisis no señaló ninguna. Lo que el libro dice en el resto no se evaluó."),
         decides && done ? h("p", { class: "review-done" }, icon("check", 18), "Revisado por usted") : null,
         decides && started && !done && total ? h("div", { class: "next-progress" }, h("span", {}, dotted(`Lleva ${decided} de ${total}`, deferred ? `${deferred} para después` : null)), meter(decided, total)) : null,
       ),
@@ -114,7 +116,7 @@ function render(app, view, box, session) {
         s.original_title ? h("p", { class: "book-original" }, "Título original: ", h("span", { lang: s.language && s.language !== "es" ? s.language : null }, s.original_title)) : null,
         h("p", { class: "book-meta" }, dotted((s.authors ?? []).join(", "), s.year, b.publisher)),
         editions(s.other_editions),
-        h("p", { class: "book-draft" }, h("span", { class: "ai-tag" }, "IA · borrador"), h("span", {}, "Análisis preliminar hecho por IA sobre una muestra del libro. Nadie lo ha aprobado.")),
+        h("p", { class: "book-draft" }, h("span", { class: "ai-tag" }, "IA · borrador"), h("span", {}, full ? "Análisis preliminar hecho por IA sobre el libro completo. Nadie lo ha aprobado." : "Análisis preliminar hecho por IA sobre una muestra del libro. Nadie lo ha aprobado.")),
         coverage,
       ),
       card,
@@ -155,7 +157,6 @@ function editions(list) {
 /** «Más sobre este libro»: closed by default. */
 function more(app, session) {
   const b = session.book;
-  const r = b.report ?? {};
   const v = app.vocab;
   const list = (items) => (items?.length ? h("ul", { class: "plain" }, items.map((x) => h("li", {}, x))) : null);
   const part = (title, content) => (content ? [h("h3", {}, title), content] : null);
@@ -180,6 +181,44 @@ function more(app, session) {
     : null;
   const owner = app.role === "owner" && b.score !== null && b.score !== undefined;
 
+  // The book's totals, from the header: how its evaluated claims are distributed.
+  const ind = b.indicators;
+  const OTHER = { unresolved: "Sin clasificar (cuestión abierta)", unknown: "Sin dato", none: "Sin observaciones" };
+  /** «12 Es una inferencia razonable», in a fixed order, then any id the order does not know. */
+  const tally = (counts, order, labelOf) => {
+    const ids = [...order.filter((id) => counts?.[id]), ...Object.keys(counts ?? {}).filter((id) => !order.includes(id))];
+    return ids.length ? h("ul", { class: "plain tally" }, ids.map((id) => h("li", {}, h("span", { class: "tally-n" }, String(counts[id])), " ", OTHER[id] ?? labelOf(id)))) : null;
+  };
+  const figures = ind
+    ? h(
+        "div",
+        { class: "figures" },
+        h("p", {}, dotted(n(ind.claims ?? 0, "afirmación evaluada", "afirmaciones evaluadas"), n(ind.observations ?? 0, "observación", "observaciones"))),
+        h("h4", {}, "Respaldo bíblico, según el análisis"),
+        tally(ind.evidence_classes, ["T1", "T2", "T3", "T4", "T5", "T6", "unresolved"], (id) => v.label("evidence_classes", id)),
+        h("h4", {}, "Afirmaciones por tipo de observación"),
+        tally(ind.conflict_classes, [...v.classOrder, "none"], (id) => v.classLabel(id)),
+        h("h4", {}, "Solidez de los argumentos, según el análisis"),
+        tally(ind.argument_validity, ["sound", "sound_with_qualifications", "defective", "indeterminate", "not_applicable", "unknown"], (id) => v.label("argument_validity", id)),
+      )
+    : null;
+
+  // The longer parts of the report arrive when this section is first opened (book.details, paged).
+  const reportBox = h("div", {});
+  const fillReport = () => {
+    const r = session.book.report ?? {};
+    clear(
+      reportBox,
+      part("Cómo argumenta", text(r.method)),
+      part("Aportes", list(r.contributions)),
+      part("Fortalezas", list(r.strengths)),
+      part("Debilidades", list(r.weaknesses)),
+      part("Límites del análisis", list(r.limitations)),
+      part("Para qué sirve este libro", text(r.proposed_use)),
+      part("Con qué cuidados", text(r.conditions)),
+    );
+  };
+
   const claimsBox = h("div", {});
   const claims = h("details", { class: "fold claims" }, h("summary", {}, h("span", {}, "Todas las afirmaciones evaluadas ", h("span", { class: "fold-count" }, `(${b.counts?.claims ?? 0})`)), icon("down", 20)), claimsBox);
   claims.addEventListener("toggle", () => {
@@ -195,23 +234,30 @@ function more(app, session) {
     );
   });
 
-  return h(
+  const box = h(
     "details",
     { class: "fold more-book" },
     h("summary", {}, h("span", {}, "Más sobre este libro"), icon("down", 20)),
     h("p", { class: "ai-note" }, h("span", { class: "ai-tag" }, "IA · borrador"), "Todo lo que sigue lo escribió la IA y nadie lo ha aprobado."),
-    part("Cómo argumenta", text(r.method)),
-    part("Aportes", list(r.contributions)),
-    part("Fortalezas", list(r.strengths)),
-    part("Debilidades", list(r.weaknesses)),
-    part("Límites del análisis", list(r.limitations)),
-    part("Para qué sirve este libro", text(r.proposed_use)),
-    part("Con qué cuidados", text(r.conditions)),
+    reportBox,
+    part("El libro en cifras", figures),
     part("Relevancia y profundidad", b.relevance || b.depth ? h("p", {}, dotted(b.relevance ? `Relevancia para el tema: ${v.label("bands", b.relevance)}` : null, b.depth ? `Profundidad: ${v.label("bands", b.depth)}` : null)) : null),
     part("Valoración preliminar por dimensiones", rubric),
     owner ? h("p", { class: "owner-only" }, `Valoración orientativa: ${Math.round(b.score)} de 100. Solo usted ve este número; no es un veredicto.`) : null,
     claims,
   );
+  let asked = false;
+  box.addEventListener("toggle", () => {
+    if (!box.open || asked) return;
+    asked = true;
+    if (session.detailsLoaded) return fillReport();
+    clear(reportBox, h("p", { class: "wait-note", role: "status" }, "Cargando el informe completo…"));
+    session.loadDetails().then(fillReport, () => {
+      asked = false;
+      clear(reportBox, h("p", { class: "wait-note", role: "status" }, "No se pudo cargar el informe completo. Cierre y vuelva a abrir para reintentar."));
+    });
+  });
+  return box;
 }
 
 function claimRow(app, c) {

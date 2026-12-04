@@ -98,7 +98,7 @@ function render(app, view, box, session) {
       !decides
         ? null
         : !p.total
-          ? h("p", { class: "lead" }, finished ? "El análisis no señaló observaciones en las partes leídas." : "El análisis no señaló observaciones en las partes leídas. Solo falta su opinión sobre el informe.")
+          ? h("p", { class: "lead" }, `El análisis no señaló observaciones ${session.book?.coverage?.full_reading ? "en la lectura completa" : "en las partes leídas"}.${finished ? "" : " Solo falta su opinión sobre el informe."}`)
           : [
               p.decided ? h("p", { class: "lead" }, finished && p.total > 1 ? `${p.total} observaciones: ` : null, dotted(said)) : null,
               // What was set aside and what was never seen are different things, and are said apart.

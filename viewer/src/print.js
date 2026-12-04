@@ -18,6 +18,7 @@ function buildReport(app, session) {
   const s = b.source ?? {};
   const r = b.report ?? {};
   const v = app.vocab;
+  const read = b.coverage?.full_reading ? "según la lectura completa" : "según las partes leídas";
   const list = (items) => (items?.length ? h("ul", {}, items.map((x) => h("li", {}, x))) : null);
   const mineLabel = app.name ? `Decisión de ${app.name}` : "Decisión de quien imprime";
   const decisionLine = (who, d, words) => h("p", { class: "print-decision" }, h("strong", {}, `${who}: `), words.said[d.decision] ?? d.decision, d.comment ? ` — ${d.comment}` : "", ` (${fmtDate(d.at, true)})`);
@@ -57,10 +58,10 @@ function buildReport(app, session) {
       b.coverage?.notes ? h("p", {}, `Qué se leyó: ${b.coverage.notes}`) : null,
     ),
     r.summary ? [h("h2", {}, "De qué trata"), h("p", {}, r.summary)] : null,
-    r.thesis ? [h("h2", {}, "Tesis del autor, según las partes leídas"), h("p", {}, r.thesis)] : null,
-    r.critical_warnings?.length ? [h("h2", {}, "Antes de usar este libro, según las partes leídas"), list(r.critical_warnings)] : null,
+    r.thesis ? [h("h2", {}, `Tesis del autor, ${read}`), h("p", {}, r.thesis)] : null,
+    r.critical_warnings?.length ? [h("h2", {}, `Antes de usar este libro, ${read}`), list(r.critical_warnings)] : null,
     h("h2", {}, observations.length ? `Observaciones de la IA (${observations.length})` : "Observaciones de la IA"),
-    observations.length ? observations : h("p", {}, "El análisis no señaló observaciones en las partes leídas."),
+    observations.length ? observations : h("p", {}, `El análisis no señaló observaciones ${b.coverage?.full_reading ? "en la lectura completa" : "en las partes leídas"}.`),
     mineBook || finalBook
       ? [h("h2", {}, "Sobre el informe en conjunto"), mineBook && !mineBook.stale && mineBook.state !== "failed" ? decisionLine(mineLabel, mineBook, DECIDE.book) : null, finalBook ? decisionLine(finalLabel(finalBook), finalBook, DECIDE.book) : null]
       : null,

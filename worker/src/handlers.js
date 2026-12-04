@@ -10,6 +10,7 @@
 
 import { APP, PERMISSIONS, PROTOCOL_VERSION, RpcError } from "../../shared/protocol.js";
 import { roleOf } from "./config.js";
+import { splitBook } from "./library.js";
 
 const PAGE_BUDGET = 12_000;
 const DECISIONS = ["agree", "disagree", "revise", "defer", "request_more_review"];
@@ -311,14 +312,19 @@ export function createHandlers({ library, ledger }) {
 
     async "book.get"(p, ctx) {
       const b = needBook(p.id);
-      const { claims, conflicts, ...rest } = b;
+      const { head } = splitBook(b);
       const source = library.source(b.id);
       if (roleOf(ctx.user) !== "owner") {
-        delete rest.score;
-        delete rest.rated_weight;
-        return { source: source && (({ score, ...x }) => x)(source), ...rest, counts: { claims: claims.length, conflicts: conflicts.length } };
+        delete head.score;
+        delete head.rated_weight;
+        return { source: source && (({ score, ...x }) => x)(source), ...head };
       }
-      return { source, ...rest, counts: { claims: claims.length, conflicts: conflicts.length } };
+      return { source, ...head };
+    },
+
+    async "book.details"(p) {
+      const b = needBook(p.id);
+      return page(splitBook(b).details, int(p.offset, "offset", 0, 10_000, 0));
     },
 
     async "book.conflicts"(p) {
