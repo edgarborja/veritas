@@ -436,20 +436,32 @@ input:focus-visible, textarea:focus-visible { outline-offset: 0; border-radius: 
 .card { min-width: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); overflow: hidden; transition: box-shadow 0.15s, border-color 0.15s, transform 0.15s; }
 .card.off { background: var(--wash); }
 /* Leer el libro: el texto en bloques de dos o tres párrafos, con el avance siempre a mano. */
-.reading-page { max-width: calc(var(--w-read, 728px) + 2 * var(--gutter)); }
-.reading-title { margin-top: var(--s3); }
-.reading-about { color: var(--ink-2); margin-top: var(--s1); }
-.reading-notice { margin-top: var(--s3); color: var(--ink-2); font: var(--t-small) / 1.45 var(--font-ui); padding: var(--s2) var(--s3); background: var(--wash); border-radius: var(--r1); }
-.reading-where { margin-top: var(--s5); color: var(--ink-2); font: 600 var(--t-small) / 1.4 var(--font-ui); }
-/* One reading page: about a half-letter page (5.5 × 8.5 in) at a readable size, shown as a sheet. */
-.reading { margin: var(--s3) auto 0; max-width: 36rem; min-height: min(70vh, 46rem); padding: var(--s6) var(--s6) var(--s7); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); box-shadow: var(--shadow-card); font: var(--t-read) / 1.7 var(--font-read); outline: none; hyphens: auto; }
-.reading p { text-align: left; }
-.reading p + p, .reading p + blockquote, .reading blockquote + p { margin-top: 1em; }
-.reading-heading { font: 600 var(--t-lead) / 1.3 var(--font-read); margin: 1.2em 0 0.5em; }
-.reading > .reading-heading:first-child { margin-top: 0; }
-.reading blockquote { margin: 1em 0 1em var(--s5); padding-left: var(--s4); border-left: 3px solid var(--line-2); color: var(--ink-2); }
+/* Reading view: fills the window, no scrolling up and down. The text is cut into columns as tall as the sheet (two
+   side by side on a wide screen); «Anterior» and «Siguiente» turn a whole screen. reader.js sets the sheet's height. */
+.page.reading-page { max-width: calc(78rem + 2 * var(--gutter)); padding-top: var(--s3); padding-bottom: 0; }
+.reading-head { display: flex; align-items: center; gap: var(--s4); min-width: 0; }
+.reading-head .back { margin: 0; flex: none; }
+.reading-id { min-width: 0; flex: 1 1 auto; }
+.reading-title { font: 600 var(--t-lead) / 1.25 var(--font-read); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reading-about { color: var(--ink-2); font: var(--t-small) / 1.35 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reading-where { flex: none; margin: 0; color: var(--ink-2); font: 600 var(--t-small) / 1.4 var(--font-ui); text-align: right; }
+.reading-notice { margin-top: var(--s2); color: var(--ink-2); font: var(--t-small) / 1.4 var(--font-ui); }
+.reading { margin: var(--s2) auto 0; max-width: 40rem; height: 70vh; padding: var(--s5) var(--s6); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); box-shadow: var(--shadow-card); outline: none; }
+.reading-clip { height: 100%; overflow: hidden; }
+.reading-flow { height: 100%; column-count: 1; column-gap: var(--s7); column-fill: auto; font: var(--t-read) / 1.65 var(--font-read); hyphens: auto; orphans: 2; widows: 2; transition: transform 0.18s ease-out; }
+@media (min-width: 1000px) {
+  .reading { max-width: none; padding: var(--s5) var(--s7); }
+  .reading-flow { column-count: 2; column-gap: calc(2 * var(--s7)); column-rule: 1px solid var(--line); }
+}
+@media (prefers-reduced-motion: reduce) { .reading-flow { transition: none; } }
+.reading-flow p { text-align: left; }
+.reading-flow > * + * { margin-top: 0.9em; }
+.reading-heading { font: 600 var(--t-lead) / 1.3 var(--font-read); margin: 1.1em 0 0.4em; break-after: avoid; }
+.reading-flow > .reading-heading:first-child { margin-top: 0; }
+.reading-flow blockquote { margin-left: var(--s5); padding-left: var(--s4); border-left: 3px solid var(--line-2); color: var(--ink-2); }
 .reading-note { font: var(--t-small) / 1.5 var(--font-ui); color: var(--ink-2); }
-.reading-nav { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3); margin: var(--s6) calc(-1 * var(--s2)) 0; padding: var(--s3) var(--s2) calc(var(--s3) + env(safe-area-inset-bottom, 0px)); background: var(--paper); border-top: 1px solid var(--line); }
+.reading-nav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3); max-width: 40rem; margin: var(--s2) auto 0; padding: var(--s1) 0 env(safe-area-inset-bottom, 0px); }
+@media (min-width: 1000px) { .reading-nav { max-width: none; } }
 .reading-step { display: inline-flex; align-items: center; gap: 4px; }
 .reading-step:disabled { opacity: 0.4; }
 .reading-jump { position: relative; display: block; }
@@ -1014,7 +1026,11 @@ a.ov-row:active { background: var(--wash); }
   .badge { left: 4px; padding: 2px 6px; font-size: 0.6875rem; }
   .card-body { padding: var(--s3); }
   .reading-step span { display: none; }
-  .reading { padding: var(--s5) var(--s4) var(--s6); margin-left: calc(-1 * var(--s2)); margin-right: calc(-1 * var(--s2)); }
+  .reading { padding: var(--s4) var(--s4); }
+  .reading-head { gap: var(--s2); }
+  .reading-head .back span { display: none; }
+  .reading-head { flex-wrap: wrap; row-gap: 2px; }
+  .reading-where { flex-basis: 100%; text-align: left; padding-left: 30px; }
   :root { --t-h1: 1.75rem; --t-h2: 1.3125rem; --top-h: 56px; --gutter: var(--s4); }
   .state-actions .btn { width: 100%; justify-content: center; }
   .top-in { gap: var(--s1); }
