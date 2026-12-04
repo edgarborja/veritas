@@ -1,462 +1,359 @@
-// Veritas viewer: a static page with no data of its own. Everything it shows comes from the worker the visitor
-// was invited to, through relays. Text from the worker is only ever written with textContent, never as HTML.
+// Veritas viewer: a static page with no data of its own. Everything it shows comes from the library the
+// visitor was invited to, through relays. Text from the library is only ever written as text, never as HTML.
+//
+// With ?demo in the address (and no invitation), the page talks to a pretend library made of invented data.
 
 import { WorkerClient } from "../../shared/client.js";
 import { hexToNpub, normalizeRelayUrl, npubToHex, parsePairingUrl } from "../../shared/pairing.js";
-import { DEFAULT_RELAYS } from "../../shared/protocol.js";
-import { loadOrCreateSecretKey } from "./identity.js";
+import { APP, DEFAULT_RELAYS } from "../../shared/protocol.js";
+import { createApi } from "./api.js";
+import { buildVocabulary } from "./copy.js";
+import { createDemo } from "./demo.js";
+import { forgetIdentity, loadOrCreateSecretKey } from "./identity.js";
+import { installPrint } from "./print.js";
+import { BookSession } from "./session.js";
+import { clearToast, renderHeader, startRouter, toast } from "./shell.js";
+import { forgetAll, getOutbox, initStore, setWelcomed, wasWelcomed } from "./store.js";
+import { book } from "./views/book.js";
+import { closing } from "./views/close.js";
+import * as gate from "./views/gate.js";
+import { openHelp } from "./views/help.js";
+import { home } from "./views/home.js";
+import { library } from "./views/library.js";
+import { observation } from "./views/observation.js";
 
-const $ = (id) => document.getElementById(id);
 const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
-const WORKER_KEY = "worker"; // localStorage: { pubkey, relays, name }. Nothing in it is secret.
+// Storage keys carry the application's name: on a shared origin (*.github.io) another page must not collide.
+const WORKER_KEY = "veritas:worker"; // localStorage: { pubkey, relays, name }. Nothing in it is secret.
+const OLD_WORKER_KEY = "worker";
+const INVITE_KEY = "veritas:invite"; // sessionStorage: an invitation not yet answered by the library
 
-/** Build an element. Children that are strings become text nodes; null/false are skipped. */
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs ?? {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "hidden") el.hidden = true;
-    else el.setAttribute(k, v);
+// ------------------------------------------------------------------ the app, once the library answers
+
+let started = false; // the application starts once per page, whatever path led to it
+
+function startApp({ transport, info, isDemo, technical, unlink }) {
+  if (started) return;
+  started = true;
+  const app = {
+    isDemo,
+    info,
+    role: info.role,
+    name: info.label || "",
+    libraryName: info.library?.name || info.name || "Biblioteca",
+    vocab: buildVocabulary(info.framework),
+    can: (method) => (info.methods ?? []).includes(method),
+    sessions: new Map(),
+    technical,
+    connection: "ok",
+  };
+  app.libraryRef = `«${app.libraryName}»`;
+  app.api = createApi(transport, { pauseMs: isDemo ? 2500 : 8000, onState: (state) => app.setConnection?.(state) });
+  app.openHelp = () => openHelp(app);
+  app.go = (hash) => (location.hash === hash ? app.rerender() : (location.hash = hash));
+  app.unsentCount = () => [...app.sessions.values()].reduce((a, s) => a + s.failedCount(), 0);
+  app.retryUnsent = () => {
+    for (const s of app.sessions.values()) s.retryAll();
+  };
+
+  app.session = (id) => {
+    let s = app.sessions.get(id);
+    if (!s) {
+      s = new BookSession(app, id);
+      app.sessions.set(id, s);
+      s.subscribe((event, entry) => {
+        if (event === "change") return;
+        const here = location.hash.startsWith(`#/libro/${id}`);
+        const where = () => {
+          if (entry.type === "book") return `#/libro/${id}/cierre`;
+          const k = s.observations.findIndex((o) => o.claim_id === entry.id);
+          return k === -1 ? `#/libro/${id}` : `#/libro/${id}/revisar/${k + 1}`;
+        };
+        app.setUnsent?.(app.unsentCount());
+        if (event === "saved") {
+          app.libraryCache?.clear(); // progress changed: lists are fetched afresh
+        } else if (event === "failed") {
+          toast({ text: entry.comment ? "No se pudo guardar su decisión. Su nota sigue aquí." : "No se pudo guardar su decisión. No se ha perdido.", ms: 0, tone: "warn", actions: [{ label: "Reintentar", run: () => s.retry(`${entry.type}:${entry.id}`) }, { label: "Ver", run: () => app.go(where()) }] });
+        } else if (event === "report-changed") {
+          toast({ text: "El análisis de este libro acaba de actualizarse. Su decisión no se guardó; su nota sigue aquí.", ms: 0, actions: [{ label: "Ver", run: () => app.go(where()) }] });
+          if (here) app.go(where());
+        } else if (event === "forbidden") {
+          toast({ text: "Su invitación no permite guardar decisiones. Hable con la persona responsable.", ms: 0, tone: "warn" });
+        } else if (event === "rejected") {
+          toast({ text: "La biblioteca no aceptó esta decisión. Su nota sigue en este dispositivo.", ms: 0, tone: "warn", actions: [{ label: "Ver", run: () => app.go(where()) }] });
+        }
+      });
+    }
+    return s;
+  };
+  app.flushAll = () => Promise.all([...app.sessions.values()].map((s) => s.flush()));
+  app.unlink = async () => {
+    await Promise.race([app.flushAll(), new Promise((r) => setTimeout(r, 4000))]);
+    return unlink();
+  };
+
+  // Leaving a book sends whatever was still being held for «Deshacer». Sessions of other books that have
+  // nothing pending are let go, so the page does not keep every report it has shown.
+  const clearPrint = installPrint(app);
+  app.onRoute = (path) => {
+    const current = path.match(/^\/libro\/([^/]+)/)?.[1];
+    for (const [id, s] of app.sessions) {
+      if (id === current) continue;
+      s.flush();
+      if (!s.local.size && app.sessions.size > 4) app.sessions.delete(id);
+    }
+    clearPrint();
+    document.getElementById("help").close?.();
+  };
+  window.addEventListener("pagehide", app.flushAll);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && app.flushAll());
+
+  // Decisions that did not reach the library on an earlier visit are sent now. They live in the outbox until
+  // the library confirms them; if their target changed meanwhile, the note is kept and the person is told.
+  if (app.can("review.submit")) for (const entry of getOutbox()) if (entry?.book && entry?.type && entry?.id) app.session(entry.book).resume(entry);
+
+  const routes = [
+    [/^\/$/, (view) => (app.role === "reader" || !app.can("me.summary") ? library(app, view) : home(app, view))],
+    [/^\/biblioteca$/, (view) => library(app, view)],
+    [/^\/biblioteca\/(contradicciones|desactualizadas|atencion)$/, (view, flag) => library(app, view, flag)],
+    [/^\/libro\/([A-Za-z0-9_-]{1,64})$/, (view, id) => book(app, view, id)],
+    [/^\/libro\/([A-Za-z0-9_-]{1,64})\/revisar(?:\/(\d{1,3}))?$/, (view, id, n) => observation(app, view, id, n)],
+    [/^\/libro\/([A-Za-z0-9_-]{1,64})\/cierre$/, (view, id) => closing(app, view, id)],
+  ];
+  const enter = () => {
+    renderHeader(app);
+    startRouter(app, routes);
+  };
+  if (wasWelcomed()) enter();
+  else {
+    gate.welcome(app, () => {
+      setWelcomed();
+      enter();
+    });
   }
-  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
-  return el;
 }
 
-const show = (id) => {
-  for (const s of ["setup", "waiting", "app"]) $(s).hidden = s !== id;
-  $("forget").hidden = id === "setup";
-};
-const setStatus = (text) => ($("status").textContent = text);
-const ROLE_ES = { owner: "propietario", reviewer: "revisor", reader: "lector", agent: "agente" };
-const ERR_ES = {
-  timeout: "Aún no hay respuesta. Inténtelo de nuevo.",
-  forbidden: "Su rol no permite esta acción.",
-  stale: "El informe cambió desde que se cargó la página. Recárguela y decida de nuevo.",
-  not_found: "No se encontró.",
-  no_library: "El worker aún no tiene una biblioteca cargada.",
-  rate_limited: "Demasiadas solicitudes; espere un momento.",
-  invalid_request: "Solicitud no válida",
-};
-const errText = (err) => (ERR_ES[err.code] ? `${ERR_ES[err.code]}${err.code === "invalid_request" ? `: ${err.message}` : ""}` : `Error: ${err.code}`);
+/**
+ * Ask the library who we are and open it; otherwise say plainly that there was no answer.
+ * With `quiet`, nothing on screen is redrawn unless the library answers (used by the automatic retry):
+ * it resolves to true when the app took over the page.
+ */
+async function connect(ctx, { quiet = false } = {}) {
+  if (started) return true;
+  const attempt = (ctx.attempt = (ctx.attempt ?? 0) + 1);
+  const stale = () => started || attempt !== ctx.attempt;
+  ctx.cancelWait?.();
+  const stop = quiet ? () => {} : gate.opening(ctx.name);
+  let info;
+  try {
+    // An invitation still unanswered is redeemed first: until then the library does not know this device.
+    await ctx.redeem?.();
+    info = await ctx.transport.call("info");
+  } catch (err) {
+    stop();
+    if (stale()) return started;
+    if (err.code === "invite_denied") return gate.inviteUsed({ name: ctx.name, hasOther: false }), false;
+    if (err.code === "timeout" || err.code === "no_relay") {
+      if (!quiet) ctx.cancelWait = gate.noAnswer({ ...ctx.noAnswer, name: ctx.name, retry: () => connect(ctx), retrySilently: () => connect(ctx, { quiet: true }) });
+    } else if (!quiet) gate.unexpected({ retry: () => connect(ctx) });
+    return false;
+  }
+  stop();
+  if (stale()) return started;
+  ctx.cancelWait?.();
+  if (info.app && info.app !== APP.id) return gate.notForReading({ onForget: ctx.isDemo ? null : ctx.forget }), false;
+  if (!info.library) return gate.emptyLibrary({ retry: () => connect(ctx) }), false;
+  if (!(info.methods ?? []).includes("library.list")) return gate.notForReading({ onForget: ctx.isDemo ? null : ctx.forget }), false;
+  startApp({ transport: ctx.transport, info, isDemo: ctx.isDemo, technical: ctx.technical, unlink: ctx.unlink });
+  return true;
+}
 
-// ------------------------------------------------------------------ worker storage and onboarding
+// ------------------------------------------------------------------ demonstration
+
+async function mainDemo(search) {
+  document.getElementById("demo").hidden = false;
+  document.body.classList.add("is-demo");
+  initStore("demo", sessionStorage);
+  const demo = createDemo(search);
+  const name = demo.workerName;
+  if (demo.fault === "sin-enlace") {
+    const noLink = () => gate.noLink({ onTechnical: () => gate.technical({ onSubmit: () => true, onBack: noLink }) });
+    return noLink();
+  }
+  if (demo.fault === "enlace") {
+    const stop = gate.opening(name);
+    const res = await demo.call("pair", { invite: "demo" });
+    stop();
+    if (res.status === "denied") return gate.inviteUsed({ name, hasOther: false });
+  }
+  await connect({
+    transport: demo,
+    name,
+    isDemo: true,
+    noAnswer: { seenAgo: async () => 3 },
+    technical: () => [["Demostración", "No hay conexión: los datos son inventados y solo existen en esta página."]],
+    unlink: async () => {
+      const revoked = await demo.call("me.leave", {}).then(() => true, () => false);
+      gate.unlinked({ revoked });
+    },
+  });
+}
+
+// ------------------------------------------------------------------ the real thing
 
 function loadWorker() {
   try {
+    // A library saved under the old, generic key is moved to the namespaced one.
+    const old = localStorage.getItem(OLD_WORKER_KEY);
+    if (old && !localStorage.getItem(WORKER_KEY)) {
+      const w = JSON.parse(old);
+      if (w && npubToHex(w.pubkey) && Array.isArray(w.relays)) {
+        localStorage.setItem(WORKER_KEY, old);
+        localStorage.removeItem(OLD_WORKER_KEY);
+      }
+    }
     const w = JSON.parse(localStorage.getItem(WORKER_KEY));
-    return w && npubToHex(w.pubkey) && Array.isArray(w.relays) ? w : null;
+    if (!w || !npubToHex(w.pubkey) || !Array.isArray(w.relays)) return null;
+    // Stored relays are checked again: only secure ones (or local ones during development).
+    const relays = w.relays.map(normalizeRelayUrl).filter((r) => r && (isLocal || r.startsWith("wss://")));
+    return { pubkey: w.pubkey, name: typeof w.name === "string" ? w.name.slice(0, 64) : undefined, relays: relays.length ? relays : [...DEFAULT_RELAYS] };
   } catch {
     return null;
   }
 }
+const saveWorker = (w) => localStorage.setItem(WORKER_KEY, JSON.stringify(w));
 
-/** Apply a pairing link, then remove its parameters from the address bar and history. */
-function takePairingLink() {
-  const pairing = parsePairingUrl(location.href, { allowInsecureRelays: isLocal });
-  if (!pairing) return null;
-  history.replaceState(null, "", location.pathname);
-  const known = loadWorker();
-  if (known && known.pubkey !== pairing.workerPubkey) {
-    const ok = confirm(`¿Reemplazar el worker actual por «${pairing.name ?? "otro worker"}»?\n${hexToNpub(pairing.workerPubkey)}`);
-    if (!ok) return null;
-  }
-  localStorage.setItem(WORKER_KEY, JSON.stringify({ pubkey: pairing.workerPubkey, relays: pairing.relays, name: pairing.name }));
-  return pairing.invite ?? null;
-}
-
-async function connect(client, worker, note = "") {
-  setStatus(`Consultando a ${worker.name ?? "el worker"}…`);
+const pendingInvite = (pubkey) => {
   try {
-    const info = await client.call("info");
-    startApp(client, info);
-  } catch (err) {
-    renderWaiting(client, worker, err, note);
-  }
-}
-
-function renderWaiting(client, worker, err, note = "") {
-  show("waiting");
-  setStatus(err.code === "no_relay" ? "No se pudo contactar ningún relay." : "Esperando al worker.");
-  $("own-npub").textContent = hexToNpub(client.pubkey);
-  $("waiting-note").textContent = note;
-  $("retry").onclick = () => connect(client, worker);
-  $("request-access").onclick = async () => {
-    $("waiting-note").textContent = "Enviando la solicitud…";
-    try {
-      const { status } = await client.call("pair", { label: navigator.platform || "navegador" });
-      if (status === "approved") return connect(client, worker);
-      $("waiting-note").textContent =
-        status === "pending"
-          ? "Solicitud recibida. Pida al propietario del worker que apruebe la clave de arriba y pulse «Preguntar de nuevo»."
-          : "El worker rechazó la solicitud.";
-    } catch {
-      $("waiting-note").textContent = "Sin respuesta. El worker puede estar apagado o en otros relays.";
-    }
-  };
-  client.lastStatus().then((status) => {
-    if (!status || !$("app").hidden) return;
-    const seconds = Math.round((Date.now() - status.at) / 1000);
-    if (seconds < 300) setStatus(`El worker estuvo en línea hace ${seconds} s, pero no ha respondido a este navegador.`);
-  });
-}
-
-// ------------------------------------------------------------------ the app
-
-let client, info, fw; // fw: lookup tables built from the library's framework
-const can = (method) => info.methods.includes(method);
-const label = (table, id) => fw[table]?.get(id)?.label ?? id ?? "—";
-const tone = (cls) => fw.conflict_classes?.get(cls)?.tone ?? "none";
-
-function buildFramework(framework) {
-  const map = (list) => new Map((list ?? []).map((x) => [x.id, x]));
-  const f = framework ?? {};
-  return {
-    raw: f,
-    rubric: f.rubric ?? [],
-    rubric_map: map(f.rubric),
-    evidence_classes: map(f.evidence_classes),
-    conflict_classes: map(f.conflict_classes),
-    conflict_list: (f.conflict_classes ?? []).filter((c) => c.id !== "none"),
-    error_codes: map(f.error_codes),
-    argument_validity: map(f.argument_validity),
-    bands: map(f.bands),
-    states: map(f.states),
-    decisions: f.decisions ?? [
-      { id: "agree", label: "de acuerdo" }, { id: "disagree", label: "en desacuerdo" }, { id: "revise", label: "revisar" },
-      { id: "defer", label: "diferir" }, { id: "request_more_review", label: "pedir más revisión" },
-    ],
-  };
-}
-
-function startApp(c, i) {
-  client = c;
-  info = i;
-  fw = buildFramework(info.framework);
-  show("app");
-  $("title").textContent = info.library?.name ?? info.name;
-  $("subtitle").textContent = fw.raw.name ?? "Análisis bibliográfico de alineación teológica";
-  $("whoami").textContent = `Conectado como ${ROLE_ES[info.role] ?? info.role}${info.label ? ` (${info.label})` : ""}`;
-  setStatus("Conectado.");
-  const notice = [fw.raw.disclaimer, info.library?.notice].filter(Boolean).join(" ");
-  $("notice").hidden = !notice;
-  $("notice").textContent = notice;
-  window.onhashchange = route;
-  route();
-}
-
-function route() {
-  const m = location.hash.match(/^#\/libro\/([A-Za-z0-9_-]{1,64})$/);
-  const view = $("view");
-  view.replaceChildren();
-  if (!info.library) {
-    view.append(h("p", {}, "Este worker aún no tiene una biblioteca cargada. El propietario debe importar un paquete de biblioteca."));
-    return;
-  }
-  if (m) renderBook(view, m[1]);
-  else renderLibrary(view);
-  window.scrollTo(0, 0);
-}
-
-async function call(method, params) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await client.call(method, params);
-    } catch (err) {
-      // The worker allows a fixed number of requests per minute; wait for the next window instead of failing.
-      if (err.code === "rate_limited" && attempt < 8) {
-        setStatus("El worker pidió una pausa; reintentando en unos segundos…");
-        await new Promise((r) => setTimeout(r, 8000));
-        continue;
-      }
-      setStatus(errText(err));
-      throw err;
-    }
-  }
-}
-
-// ------------------------------------------------------------------ library list
-
-const listState = { q: "", relevance: "", conflict: "", sort: "relevance", only: false };
-
-function conflictBadges(conflicts) {
-  return fw.conflict_list
-    .filter((c) => conflicts?.[c.id])
-    .map((c) => h("span", { class: `badge tone-${c.tone}`, title: c.label }, String(conflicts[c.id])));
-}
-
-async function renderLibrary(view) {
-  const kpis = h("div", { class: "kpis" });
-  const filters = h("div", { class: "filters noprint" });
-  const body = h("tbody");
-  const more = h("button", { class: "secondary", hidden: true }, "Cargar más");
-  view.append(
-    kpis,
-    filters,
-    h("table", {}, h("thead", {}, h("tr", {}, ...["Título", "Autor(es)", "Año", "Estado", "Afirm.", "Conflictos", "Puntaje", "Relevancia", "Decisiones"].map((t) => h("th", {}, t)))), body),
-    h("p", { class: "noprint" }, more),
-    h("p", { class: "small muted" }, "Conflictos: ", ...fw.conflict_list.map((c) => [h("span", { class: `badge tone-${c.tone}` }, "n"), ` ${c.label}  `])),
-  );
-
-  call("library.summary").then((s) => {
-    const k = (n, t) => h("div", { class: "kpi" }, h("b", {}, String(n)), t);
-    kpis.replaceChildren(
-      k(s.sources, "fuentes"), k(s.reports, "con informe"), k(s.pending, "pendientes"), k(s.claims, "afirmaciones"),
-      ...fw.conflict_list.map((c) => k(s.conflicts[c.id] ?? 0, c.label.toLowerCase())),
-      k(s.reviewed_books, "libros con decisiones"),
-    );
-  }).catch(() => {});
-
-  const search = h("input", { type: "search", placeholder: "Buscar título, autor o id…", value: listState.q });
-  const sel = (key, options) => {
-    const s = h("select", {}, ...options.map(([v, t]) => h("option", { value: v }, t)));
-    s.value = listState[key];
-    s.onchange = () => ((listState[key] = s.value), load(true));
-    return s;
-  };
-  const relevance = sel("relevance", [["", "toda relevancia"], ...[...fw.bands.values()].map((b) => [b.id, `relevancia ${b.label}`])]);
-  const conflict = sel("conflict", [["", "todo conflicto"], ...fw.conflict_list.map((c) => [c.id, `con ${c.label.toLowerCase()}`])]);
-  const sort = sel("sort", [["relevance", "ordenar por relevancia"], ["score", "por puntaje"], ["conflicts", "por contradicciones"], ["title", "por título"]]);
-  const only = h("input", { type: "checkbox" });
-  only.checked = listState.only;
-  only.onchange = () => ((listState.only = only.checked), load(true));
-  let timer;
-  search.oninput = () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => ((listState.q = search.value), load(true)), 300);
-  };
-  filters.append(search, relevance, conflict, sort, h("label", {}, only, " solo con informe"));
-
-  let next = 0;
-  async function load(reset) {
-    if (reset) ((next = 0), body.replaceChildren());
-    more.disabled = true;
-    const p = { offset: next, sort: listState.sort };
-    if (listState.q) p.q = listState.q;
-    if (listState.relevance) p.relevance = listState.relevance;
-    if (listState.conflict) p.conflict = listState.conflict;
-    if (listState.only) p.only_reports = true;
-    try {
-      const res = await call("library.list", p);
-      for (const s of res.items) {
-        const tr = h(
-          "tr",
-          { class: s.has_report ? "row" : "", onclick: s.has_report ? () => (location.hash = `#/libro/${s.id}`) : null },
-          h("td", {}, s.has_report ? h("a", { href: `#/libro/${s.id}` }, s.title ?? s.id) : s.title ?? s.id,
-            s.original_title ? h("div", { class: "muted small" }, `Original: ${s.original_title}`) : null),
-          h("td", {}, (s.authors ?? []).join(", ")),
-          h("td", {}, s.year ?? ""),
-          h("td", {}, label("states", s.state), s.group ? h("div", { class: "muted small" }, `${s.group.id} · ${s.group.role === "primary" ? "principal" : "secundaria"}`) : null),
-          h("td", {}, s.claims || ""),
-          h("td", {}, ...conflictBadges(s.conflicts)),
-          h("td", {}, s.has_report ? (s.score === null || s.score === undefined ? "incompleto" : Math.round(s.score)) : h("span", { class: "muted" }, "pendiente")),
-          h("td", {}, s.relevance ? label("bands", s.relevance) : "—"),
-          h("td", {}, s.decisions || ""),
-        );
-        body.append(tr);
-      }
-      next = res.next;
-      more.hidden = res.next === null;
-      setStatus(`${body.children.length} de ${res.total} fuentes.`);
-    } catch {
-      /* status already says why */
-    }
-    more.disabled = false;
-  }
-  more.onclick = () => load(false);
-  load(true);
-}
-
-// ------------------------------------------------------------------ book page
-
-function verses(list) {
-  return h("blockquote", {}, ...(list ?? []).map((v) => h("span", { class: v.in_range ? "" : "ctx" }, h("sup", {}, v.n), v.text, " ")));
-}
-
-function where(loc) {
-  if (!loc) return "";
-  if (loc.printed_page) return `p. ${loc.printed_page}`;
-  if (loc.pdf_page) return `pág. PDF ${loc.pdf_page}`;
-  return loc.epub_location ? String(loc.epub_location) : "";
-}
-
-const list = (items) => (items?.length ? h("ul", {}, ...items.map((x) => h("li", {}, x))) : h("p", { class: "muted" }, "—"));
-
-async function renderBook(view, id) {
-  view.append(h("p", { class: "muted" }, "Cargando el informe…"));
-  let book, reviews;
-  try {
-    [book, reviews] = await Promise.all([call("book.get", { id }), call("review.list", { book: id })]);
+    const saved = JSON.parse(sessionStorage.getItem(INVITE_KEY));
+    return saved?.worker === pubkey && typeof saved.invite === "string" ? saved.invite : null;
   } catch {
-    view.replaceChildren(h("p", {}, "No se pudo cargar este informe. ", h("a", { href: "#/" }, "Volver a la biblioteca")));
-    return;
+    return null;
   }
-  setStatus("Informe cargado.");
-  const decisionsFor = (type, tid) => reviews.decisions.filter((d) => d.target_type === type && d.target_id === tid);
-  const s = book.source ?? {};
-  const r = book.report ?? {};
-  const score = book.score === null || book.score === undefined
-    ? "incompleto (falta evidencia en una dimensión central)"
-    : `${book.score.toFixed(1)} / 100${book.rated_weight ? ` (peso evaluado ${Math.round(book.rated_weight)} %)` : ""} — borrador, sin nivel`;
-  const conflictsBox = h("div", {}, h("p", { class: "muted" }, "Cargando conflictos…"));
-  const claimsBody = h("tbody");
-
-  view.replaceChildren(
-    h("h2", {}, s.title ?? id),
-    s.original_title ? h("p", { class: "muted small" }, `Título original: ${s.original_title}${s.title_source ? ` (${s.title_source})` : ""}`) : null,
-    h("p", { class: "muted" }, [(s.authors ?? []).join(", "), s.year, book.publisher, id, label("states", s.state)].filter(Boolean).join(" · ")),
-    h("div", { class: "grid2" },
-      h("div", { class: "card" }, h("h3", {}, "Resumen"), h("p", {}, r.summary ?? ""), h("h3", {}, "Tesis"), h("p", {}, r.thesis ?? ""),
-        r.method ? [h("h3", {}, "Método"), h("p", { class: "small" }, r.method)] : null),
-      h("div", { class: "card" }, h("h3", {}, "Puntaje (borrador)"), h("p", {}, h("b", {}, score)),
-        h("p", {}, "Relevancia: ", h("b", {}, label("bands", book.relevance)), " · Profundidad: ", h("b", {}, label("bands", book.depth))),
-        r.proposed_use ? [h("h3", {}, "Uso propuesto"), h("p", { class: "small" }, r.proposed_use)] : null,
-        r.conditions ? h("p", { class: "small muted" }, r.conditions) : null),
-    ),
-    h("h2", {}, `Conflictos teológicos (${book.counts.conflicts})`),
-    conflictsBox,
-    h("h2", {}, "Advertencias críticas"), list(r.critical_warnings),
-    h("div", { class: "grid2" },
-      h("div", {}, h("h2", {}, "Contribuciones"), list(r.contributions), h("h2", {}, "Fortalezas"), list(r.strengths)),
-      h("div", {}, h("h2", {}, "Debilidades"), list(r.weaknesses), h("h2", {}, "Limitaciones"), list(r.limitations))),
-    h("h2", {}, `Rúbrica (${book.policy_version ?? "borrador"})`),
-    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Dimensión"), h("th", {}, "0–4"), h("th", {}, "Evidencia"))),
-      h("tbody", {}, ...(book.rubric ?? []).map((d) => {
-        const meta = fw.rubric_map.get(d.id);
-        return h("tr", {}, h("td", {}, meta?.label ?? d.id, meta?.weight ? h("span", { class: "muted small" }, ` (${meta.weight} %)`) : null),
-          h("td", {}, h("b", {}, d.rating === null || d.rating === undefined ? "sin evidencia" : String(d.rating))),
-          h("td", { class: "small" }, d.positive ? `+ ${d.positive}` : "", d.positive && d.negative ? h("br") : null, d.negative ? `− ${d.negative}` : ""));
-      }))),
-    h("h2", {}, `Afirmaciones evaluadas (${book.counts.claims})`),
-    h("table", {}, h("thead", {}, h("tr", {}, ...["#", "Afirmación (paráfrasis)", "Clase", "Argumento", "Conflicto", "Tratamiento"].map((t) => h("th", {}, t)))), claimsBody),
-    h("h2", {}, "Decisión sobre el informe"),
-    h("div", { class: "card" }, decisionBlock({ book: id, type: "book", targetId: id, hash: book.target_hash, existing: decisionsFor("book", id) })),
-  );
-
-  // Conflicts and claims arrive in pages; fetch them all in order.
-  const fetchAll = async (method, onPage) => {
-    let offset = 0;
-    while (offset !== null) {
-      const res = await call(method, { id, offset });
-      onPage(res.items);
-      offset = res.next;
-    }
-  };
-  conflictsBox.replaceChildren();
-  fetchAll("book.conflicts", (items) => {
-    for (const k of items) conflictsBox.append(conflictCard(id, k, decisionsFor("claim", k.claim_id)));
-  }).then(() => {
-    if (!conflictsBox.children.length) conflictsBox.append(h("p", { class: "muted" }, "No se señalaron conflictos sustentados en las secciones revisadas."));
-  }).catch(() => conflictsBox.append(h("p", {}, "No se pudieron cargar todos los conflictos.")));
-  fetchAll("book.claims", (items) => {
-    for (const c of items) {
-      claimsBody.append(h("tr", {},
-        h("td", { class: "small" }, c.id),
-        h("td", { class: "small" }, c.statement, h("div", { class: "muted" }, [c.speaker, where(c.location)].filter(Boolean).join(" · "))),
-        h("td", { class: "small" }, c.evidence_class ? label("evidence_classes", c.evidence_class) : "sin resolver"),
-        h("td", { class: "small" }, label("argument_validity", c.argument_validity)),
-        h("td", {}, h("span", { class: `badge tone-${tone(c.conflict_class)}` }, label("conflict_classes", c.conflict_class))),
-        h("td", { class: "small" }, c.treatment ?? "")));
-    }
-  }).catch(() => {});
-}
-
-function conflictCard(bookId, k, existing) {
-  const t = tone(k.class);
-  const SEV = { critical: "crítico", material: "material", minor: "menor" };
-  const ST = { confirmed: "confirmado", plausible: "plausible", rejected: "descartado", unresolved: "sin resolver" };
-  const errs = (k.errors ?? []).map((e) => `${e.code} ${label("error_codes", e.code)} (${SEV[e.severity] ?? e.severity}, ${ST[e.status] ?? e.status})`).join(", ");
-  return h("div", { class: `card conflict b-${t}` },
-    h("div", {}, h("span", { class: `badge tone-${t}` }, label("conflict_classes", k.class)), " ",
-      h("span", { class: "muted small" }, [k.claim_id, where(k.location), k.evidence_class ? label("evidence_classes", k.evidence_class) : null, errs].filter(Boolean).join(" · "))),
-    h("h3", {}, "Lo que afirma el libro"), h("p", {}, k.statement),
-    h("h3", {}, "Pasajes bíblicos"),
-    ...(k.passages ?? []).map((p) => h("div", {},
-      h("b", {}, p.ref), " ", h("span", { class: "muted small" }, `(${{ contradicts: "contradice", challenges: "desafía", qualifies: "matiza" }[p.relation] ?? p.relation})`),
-      verses(p.verses), h("div", { class: "small" }, p.explanation))),
-    k.status_note ? h("p", { class: "small muted" }, k.status_note) : null,
-    decisionBlock({ book: bookId, type: "claim", targetId: k.claim_id, hash: k.target_hash, existing }),
-  );
-}
-
-/** Existing decisions (everyone's latest) and, if the role allows, a form to record one. */
-function decisionBlock({ book, type, targetId, hash, existing }) {
-  const box = h("div", {});
-  const decLabel = (id) => fw.decisions.find((d) => d.id === id)?.label ?? id;
-  const shown = h("div", {});
-  const renderExisting = (list) =>
-    shown.replaceChildren(...list.map((d) => h("div", { class: "decision" },
-      h("b", {}, decLabel(d.decision)), ` — ${d.reviewer.label || hexToNpub(d.reviewer.pubkey).slice(0, 16) + "…"} (${ROLE_ES[d.reviewer.role] ?? d.reviewer.role}${d.final ? ", final" : ""})`,
-      d.mine ? " · usted" : "", d.stale ? h("span", { class: "stale" }, " · desactualizada: el informe cambió") : null,
-      d.comment ? h("div", { class: "muted" }, d.comment) : null, h("span", { class: "muted small" }, ` ${new Date(d.at).toLocaleString("es")}`))));
-  renderExisting(existing);
-  box.append(shown);
-  if (!can("review.submit") || !hash) return box;
-  const select = h("select", {}, h("option", { value: "" }, "— su decisión —"), ...fw.decisions.map((d) => h("option", { value: d.id }, d.label)));
-  const comment = h("textarea", { placeholder: "Comentario (obligatorio si no está de acuerdo o pide revisar)", maxlength: "2000" });
-  const save = h("button", {}, "Guardar");
-  const note = h("span", { class: "small" });
-  save.onclick = async () => {
-    if (!select.value) return (note.textContent = "Elija una decisión.");
-    save.disabled = true;
-    note.textContent = "Guardando…";
-    try {
-      const rec = await client.call("review.submit", { book, target_type: type, target_id: targetId, target_hash: hash, decision: select.value, comment: comment.value });
-      note.textContent = "Guardada.";
-      existing = [...existing.filter((d) => !d.mine), { ...rec, mine: true, stale: false }];
-      renderExisting(existing);
-      select.value = "";
-      comment.value = "";
-    } catch (err) {
-      note.textContent = errText(err);
-    }
-    save.disabled = false;
-  };
-  box.append(h("div", { class: "decide noprint" }, h("label", {}, select), comment, save, note));
-  return box;
-}
-
-// ------------------------------------------------------------------ start
+};
 
 async function main() {
-  const invite = takePairingLink();
-  const worker = loadWorker();
+  // Refuse to run inside another page's frame.
+  if (window.top !== window.self) return gate.embedded();
 
-  $("forget").onclick = () => {
-    if (!confirm("¿Olvidar este worker? Este navegador conserva su clave.")) return;
-    localStorage.removeItem(WORKER_KEY);
-    location.reload();
-  };
-  $("setup-form").onsubmit = (e) => {
-    e.preventDefault();
-    const pubkey = npubToHex($("setup-npub").value);
-    if (!pubkey) return setStatus("Esa no es una npub válida.");
-    const relays = $("setup-relays").value.split(/\s+/).map(normalizeRelayUrl).filter((r) => r && (isLocal || r.startsWith("wss://")));
-    localStorage.setItem(WORKER_KEY, JSON.stringify({ pubkey, relays: relays.length ? relays : DEFAULT_RELAYS }));
-    location.reload();
-  };
+  const search = new URLSearchParams(location.search);
+  // A pairing link is read once and removed from the address bar and the history, valid or not.
+  const pairing = parsePairingUrl(location.href, { allowInsecureRelays: isLocal });
+  const carriesLink = search.has("worker") || /(^|[#&])invite=/.test(location.hash);
+  if (carriesLink) history.replaceState(null, "", location.pathname + (pairing ? "" : location.search.replace(/[?&](worker|relay|name)=[^&]*/g, "").replace(/^&/, "?")));
+  // An invitation always wins over the demonstration.
+  if (search.has("demo") && !pairing) return mainDemo(search);
 
-  if (!worker) {
-    show("setup");
-    return setStatus("Sin conexión a un worker.");
-  }
-
-  const sk = await loadOrCreateSecretKey();
-  const c = new WorkerClient({ sk, workerPubkey: worker.pubkey, relays: worker.relays });
-  c.start();
-  let note = "";
-  if (invite) {
-    setStatus("Canjeando la invitación…");
-    const res = await c.call("pair", { invite, label: navigator.platform || "navegador" }).catch(() => null);
-    if (res?.status === "denied") {
-      note = "Esta invitación ya se usó o caducó. Pida un enlace nuevo al propietario del worker, o solicite acceso abajo.";
+  let worker = loadWorker();
+  if (pairing) {
+    const offered = { pubkey: pairing.workerPubkey, relays: pairing.relays, name: pairing.name };
+    let accepted = true;
+    if (worker && worker.pubkey !== offered.pubkey) {
+      accepted = await new Promise((resolve) => gate.switchLibrary({ from: worker.name, to: offered.name, onAccept: () => resolve(true), onDecline: () => resolve(false) }));
+    }
+    if (accepted) {
+      saveWorker(offered);
+      worker = offered;
+      // Kept (for this tab only) until the library answers it: a library that is off must not cost the invitation.
+      if (pairing.invite) sessionStorage.setItem(INVITE_KEY, JSON.stringify({ worker: offered.pubkey, invite: pairing.invite }));
     }
   }
-  await connect(c, worker, note);
+
+  if (!worker) {
+    const noLink = () =>
+      gate.noLink({
+        onTechnical: () =>
+          gate.technical({
+            onBack: noLink,
+            onSubmit: (key, relayText) => {
+              const pubkey = npubToHex(key.trim());
+              if (!pubkey) return false;
+              const relays = relayText.split(/\s+/).map(normalizeRelayUrl).filter((r) => r && (isLocal || r.startsWith("wss://")));
+              saveWorker({ pubkey, relays: relays.length ? relays : DEFAULT_RELAYS });
+              location.reload();
+              return true;
+            },
+          }),
+      });
+    return noLink();
+  }
+
+  initStore(worker.pubkey.slice(0, 16), localStorage);
+  const stopOpening = gate.opening(worker.name);
+  const sk = await loadOrCreateSecretKey();
+  const client = new WorkerClient({ sk, workerPubkey: worker.pubkey, relays: worker.relays });
+  client.start();
+
+  /** Forget this library on this device: what it remembers, where the library is, and the device's key. */
+  const forgetLocally = async () => {
+    forgetAll();
+    localStorage.removeItem(WORKER_KEY);
+    sessionStorage.removeItem(INVITE_KEY);
+    await forgetIdentity();
+  };
+  const ctx = {
+    transport: client,
+    name: worker.name,
+    isDemo: false,
+    /** «Desvincular este dispositivo»: ask the library to withdraw this device's access, then forget it here. */
+    unlink: async () => {
+      const revoked = await client.call("me.leave", {}, { timeoutMs: 8000 }).then((r) => r?.left === true, () => false);
+      await forgetLocally();
+      document.getElementById("help").close?.();
+      gate.unlinked({ revoked });
+    },
+    forget: async () => {
+      await forgetLocally();
+      location.reload();
+    },
+    /** Redeem the invitation while it is still unanswered. Throws when the library does not answer. */
+    redeem: async () => {
+      const invite = pendingInvite(worker.pubkey);
+      if (!invite) return;
+      // The name comes from the invitation itself: nothing is asked.
+      const res = await client.call("pair", { invite });
+      sessionStorage.removeItem(INVITE_KEY); // approved or denied: it has been answered
+      if (res?.status === "denied") {
+        // An already-approved device still answers «info»; only say the link is spent if it does not.
+        const ok = await client.call("info", undefined, { timeoutMs: 8000 }).then(() => true, () => false);
+        if (!ok) throw Object.assign(new Error("invite_denied"), { code: "invite_denied" });
+      }
+    },
+    technical: () => [
+      ["Biblioteca", hexToNpub(worker.pubkey)],
+      ["Este dispositivo", hexToNpub(client.pubkey)],
+      ["Servidores de conexión", worker.relays.join("\n")],
+    ],
+  };
+  ctx.noAnswer = {
+    deviceKey: hexToNpub(client.pubkey),
+    onForget: ctx.unlink,
+    seenAgo: async () => {
+      const status = await client.lastStatus().catch(() => null);
+      const minutes = status?.at ? Math.round((Date.now() - status.at) / 60_000) : null;
+      return minutes !== null && minutes >= 0 && minutes < 24 * 60 ? minutes : null;
+    },
+    requestAccess: async (cancelWait) => {
+      try {
+        const { status } = await client.call("pair", {});
+        if (status === "approved") {
+          cancelWait?.(); // one start only: the waiting screen's own retry must not open the app again
+          connect(ctx);
+          return "Acceso concedido.";
+        }
+        return status === "pending" ? "Solicitud recibida. Pida a la persona responsable que apruebe este dispositivo y pulse «Reintentar»." : "La solicitud no fue aceptada.";
+      } catch {
+        return "La biblioteca no respondió. Inténtelo más tarde.";
+      }
+    },
+  };
+
+  stopOpening();
+  clearToast();
+  await connect(ctx);
 }
 
 main().catch((err) => {
   console.error(err);
-  setStatus("Algo falló al iniciar. Vea la consola del navegador.");
+  gate.unexpected({ retry: () => location.reload() });
 });

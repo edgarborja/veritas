@@ -3,7 +3,7 @@
 
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -211,25 +211,33 @@ test("a reader cannot record decisions; a reviewer can, bound to the version the
   const final = await owner.call("review.submit", { ...decision, decision: "disagree", comment: "Motivo de prueba." });
   assert.equal(final.final, true, "the owner's decision is the final one");
   const listed = await reader.call("review.list", { book: "S-test-a" });
-  assert.equal(listed.decisions.length, 2);
-  assert.ok(listed.decisions.every((d) => d.stale === false));
+  assert.deepEqual(listed.decisions.map((d) => d.final), [true], "a reader sees only the owner's final decision");
+  assert.equal(listed.hidden["claim:C01"], 1);
+  const ownerView = await owner.call("review.list", { book: "S-test-a" });
+  assert.equal(ownerView.decisions.length, 2, "the owner sees every decision");
+  assert.ok(ownerView.decisions.every((d) => d.stale === false));
 });
 
 test("a new bundle that changes a claim makes earlier decisions on it stale", async () => {
   const reviewer = userWithRole("reviewer");
   await reviewer.call("review.submit", { book: "S-test-a", target_type: "book", target_id: "S-test-a", target_hash: "h-book-1", decision: "defer" });
+  await reviewer.call("review.submit", { book: "S-test-a", target_type: "claim", target_id: "C01", target_hash: "h-claim-1", decision: "agree" });
   new Library(new Store(home)).import(makeBundle(join(home, "incoming2"), { bundleId: "VLB-test0000000002", claimHash: "h-claim-1-v2", padding: 30 }));
   await settle(50);
   const { decisions } = await reviewer.call("review.list", { book: "S-test-a" });
   assert.ok(decisions.filter((d) => d.target_type === "claim").every((d) => d.stale), "claim decisions are stale");
   assert.ok(decisions.filter((d) => d.target_type === "book").every((d) => !d.stale), "the unchanged book decision is not");
   assert.equal((await reviewer.call("info")).library.bundle_id, "VLB-test0000000002");
+  const mine = await reviewer.call("me.summary");
+  assert.equal(mine.stale_decisions, 1, "the stale claim decision is counted");
+  assert.equal(mine.next.id, "S-test-a", "a book with a stale decision comes next");
+  assert.deepEqual((await reviewer.call("library.list", { flag: "stale" })).items.map((x) => x.id), ["S-test-a"]);
 });
 
 test("an agent key cannot read the library", async () => {
   const agent = userWithRole("agent");
   await assert.rejects(agent.call("library.list"), { code: "forbidden" });
-  assert.deepEqual((await agent.call("info")).methods, ["info"]);
+  assert.deepEqual((await agent.call("info")).methods.sort(), ["info", "me.leave"]);
 });
 
 test("a malformed bundle is refused whole", () => {
@@ -268,4 +276,94 @@ test("every event the worker published fits what public relays accept (32 KB)", 
   const sizes = relay.seen.filter((e) => e.kind === KIND_RESPONSE).map((e) => Buffer.byteLength(JSON.stringify(e)));
   assert.ok(sizes.length > 20);
   assert.ok(Math.max(...sizes) < 32_768, `largest response event: ${Math.max(...sizes)} bytes`);
+});
+
+// ---------------------------------------------------------------- progress, "next", independence
+
+async function current(client) {
+  const k = (await client.call("book.conflicts", { id: "S-test-a" })).items[0];
+  const b = await client.call("book.get", { id: "S-test-a" });
+  return { claim: { book: "S-test-a", target_type: "claim", target_id: k.claim_id, target_hash: k.target_hash },
+           report: { book: "S-test-a", target_type: "book", target_id: "S-test-a", target_hash: b.target_hash } };
+}
+
+test("a reviewer's progress goes pending -> in progress -> done, and 'next' follows it", async () => {
+  const r = userWithRole("reviewer");
+  let s = await r.call("me.summary");
+  assert.equal(s.name, "reviewer test");
+  assert.deepEqual(s.books, { done: 0, in_progress: 0, pending: 1, unanalyzed: 1 });
+  assert.equal(s.next.id, "S-test-a");
+  assert.equal(s.next.mine.status, "pending");
+  assert.equal(s.next.score, undefined, "reviewers do not see the draft score");
+  assert.equal(s.awaiting_final, undefined, "only the owner gets the awaiting-final count");
+  const t = await current(r);
+  await r.call("review.submit", { ...t.claim, decision: "defer" });
+  s = await r.call("me.summary");
+  assert.equal(s.next.mine.status, "in_progress");
+  assert.equal(s.next.mine.deferred, 1);
+  await r.call("review.submit", { ...t.claim, decision: "agree" });
+  await r.call("review.submit", { ...t.report, decision: "agree" });
+  s = await r.call("me.summary");
+  assert.deepEqual(s.books, { done: 1, in_progress: 0, pending: 0, unanalyzed: 1 });
+  assert.equal(s.next, null);
+  const done = await r.call("library.list", { tab: "done" });
+  assert.deepEqual(done.items.map((x) => x.id), ["S-test-a"]);
+  assert.equal((await r.call("library.list", { tab: "pending" })).items.length, 0);
+  assert.equal((await r.call("library.list", { flag: "contradiction" })).items.length, 1);
+  await assert.rejects(r.call("library.list", { flag: "attention" }), { code: "forbidden" });
+});
+
+test("reviewers do not see each other's decisions until they decide; disagreement waits for the owner", async () => {
+  const a = userWithRole("reviewer");
+  const b = userWithRole("reviewer");
+  const owner = userWithRole("owner");
+  const t = await current(a);
+  const before = (await owner.call("me.summary")).awaiting_final;
+  await a.call("review.submit", { ...t.claim, decision: "agree" });
+  const seen = await b.call("review.list", { book: "S-test-a" });
+  assert.ok(!seen.decisions.some((d) => d.reviewer.pubkey === a.pubkey), "b cannot see a's decision yet");
+  assert.ok(seen.hidden["claim:C01"] >= 1);
+  await b.call("review.submit", { ...t.claim, decision: "disagree", comment: "Motivo sintético." });
+  const after = await b.call("review.list", { book: "S-test-a" });
+  assert.ok(after.decisions.some((d) => d.reviewer.pubkey === a.pubkey), "after deciding, b sees a's decision");
+  const waiting = await owner.call("me.summary");
+  assert.ok(waiting.awaiting_final >= 1 && waiting.awaiting_final > before - 1);
+  assert.deepEqual((await owner.call("library.list", { flag: "attention" })).items.map((x) => x.id), ["S-test-a"]);
+  await owner.call("review.submit", { ...t.claim, decision: "revise", comment: "Decisión final sintética." });
+  assert.equal((await owner.call("library.list", { flag: "attention" })).items.length, 0);
+  assert.equal(typeof (await owner.call("book.get", { id: "S-test-a" })).score, "number", "the owner sees the score");
+});
+
+test("review.list is paged, so long comments never exceed one message", async () => {
+  const owner = userWithRole("owner");
+  const t = await current(owner);
+  for (let i = 0; i < 12; i++) {
+    const r = userWithRole("reviewer");
+    await r.call("review.submit", { ...t.claim, decision: "revise", comment: `Comentario sintético ${i}. ${"palabra ".repeat(240)}` });
+  }
+  let pg = await owner.call("review.list", { book: "S-test-a" });
+  const got = [...pg.decisions];
+  assert.ok(pg.next !== null, "more than one page");
+  while (pg.next !== null) {
+    pg = await owner.call("review.list", { book: "S-test-a", offset: pg.next });
+    got.push(...pg.decisions);
+  }
+  assert.equal(got.length, pg.total);
+  assert.ok(got.length >= 12);
+});
+
+test("a device can unlink itself, and is then a stranger", async () => {
+  const r = userWithRole("reviewer");
+  assert.deepEqual(await r.call("me.leave"), { left: true });
+  await settle(50);
+  await assert.rejects(r.call("info", undefined, { timeoutMs: 600 }), { code: "timeout" });
+});
+
+test("an observation whose hash differs from its claim's is refused at import", async () => {
+  const dir = makeBundle(join(home, "mismatch"), { bundleId: "VLB-mismatch000001" });
+  const p = join(dir, "books", "S-test-a.json");
+  const b = JSON.parse(readFileSync(p, "utf8"));
+  b.conflicts[0].target_hash = "different";
+  writeFileSync(p, JSON.stringify(b));
+  assert.throws(() => validateBundle(dir), /hash differs/);
 });

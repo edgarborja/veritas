@@ -102,7 +102,7 @@ export function startWorker({ store, handlers, pool = newPool(), log = () => {} 
       // requests cannot make a real invitation fail.
       const invite = store.redeemInvite(params.invite);
       if (!invite) return { status: "denied" };
-      store.addUser(sender, label || invite.label, invite.role ?? "reader"); // the role comes from the invite, never the caller
+      store.addUser(sender, invite.label || label, invite.role ?? "reader"); // name and role come from the invite, not the caller
       log("info", `invite redeemed by ${sender.slice(0, 8)}`);
       return { status: "approved" };
     }

@@ -3,62 +3,28 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- No inline scripts, no third-party hosts. The only network access is WebSocket to relays.
-         The two ws:// entries allow the local dev relay. -->
+    <!-- No inline scripts or styles, no third-party hosts, system fonts only. The only network access is
+         WebSocket to relays. The two ws:// entries allow the local dev relay. -->
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss: ws://localhost:* ws://127.0.0.1:*; base-uri 'none'; form-action 'none'"
     />
     <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#f7f5f0" />
     <title>Veritas</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <header class="top">
-      <div>
-        <h1 id="title">Veritas</h1>
-        <p class="muted small" id="subtitle">Análisis bibliográfico de alineación teológica</p>
-      </div>
-      <p id="status" role="status" class="small">Iniciando…</p>
-    </header>
-
-    <main>
-      <section id="setup" hidden>
-        <h2>Conectar con un worker</h2>
-        <p>
-          Veritas es una página vacía: los libros y los informes viven en el worker de quien le invitó. Abra el enlace de
-          invitación que recibió, o escriba los datos del worker.
-        </p>
-        <form id="setup-form" class="card">
-          <label>Clave pública del worker (npub) <input id="setup-npub" required autocomplete="off" spellcheck="false" /></label>
-          <label>Relays, uno por línea <textarea id="setup-relays" rows="3" spellcheck="false"></textarea></label>
-          <button>Conectar</button>
-        </form>
-      </section>
-
-      <section id="waiting" hidden>
-        <h2>Aún no hay respuesta</h2>
-        <p>
-          El worker puede estar apagado, escuchando en otros relays, o todavía no conoce este navegador. Un worker no responde
-          a claves que no ha aprobado.
-        </p>
-        <p>Clave de este navegador: <code id="own-npub"></code></p>
-        <p><button id="request-access">Solicitar acceso</button> <button id="retry" class="secondary">Preguntar de nuevo</button></p>
-        <p id="waiting-note"></p>
-      </section>
-
-      <section id="app" hidden>
-        <nav class="noprint"><a href="#/">Biblioteca</a> <span id="whoami" class="muted small"></span></nav>
-        <div id="notice" class="banner" hidden></div>
-        <div id="view"></div>
-      </section>
-    </main>
-
-    <footer class="noprint">
-      <button id="forget" class="secondary" hidden>Olvidar este worker</button>
-      <span class="muted small">Veritas · la Escritura es la autoridad final</span>
-    </footer>
+    <a class="skip" href="#main">Saltar al contenido</a>
+    <p id="demo" class="demo-strip" hidden>Demostración con datos inventados</p>
+    <header id="top" class="top" hidden></header>
+    <main id="main" tabindex="-1"></main>
+    <div id="toast" class="toast-region" role="status" aria-live="polite"></div>
+    <dialog id="help" class="help" aria-labelledby="help-title"></dialog>
+    <div id="print-root"></div>
+    <noscript><p class="noscript">Su navegador tiene desactivada una función que esta página necesita (JavaScript). Actívela o pruebe con otro navegador.</p></noscript>
     <script type="module" src="./app.js"></script>
   </body>
 </html>

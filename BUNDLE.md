@@ -10,7 +10,7 @@ The worker validates it and refuses it whole if anything is malformed. Bundles a
 
 Identifiers (`bundle_id`, source ids, claim ids) match `^[A-Za-z0-9_-]{1,64}$`. Each file is at most 2 MB.
 Each single conflict, claim, source row, and a book file without its `claims` and `conflicts`, must stay under 19 KB of
-JSON, because each is sent in one relay message (PROTOCOL.md, large payloads). Import refuses larger items.
+JSON, because each is sent in one relay message (PROTOCOL.md, large payloads). Import refuses larger items. Each observation's `target_hash` must equal its claim's.
 Unknown fields are kept and ignored. Text fields are shown as plain text, never as HTML.
 `title` is the title shown to readers (in the viewer's language); when it is a translation, `original_title` keeps the
 title as printed and `title_source` says where the translation came from.
@@ -54,7 +54,7 @@ score, score_status, relevance, depth, target_hash? }`
 | `report` | `{ summary, thesis, method, contributions[], strengths[], weaknesses[], critical_warnings[], limitations[], proposed_use, conditions }` |
 | `rubric` | `[{ id, rating (0–4 or null), positive, negative, claim_ids[] }]` |
 | `score`, `rated_weight`, `score_status`, `relevance`, `depth`, `policy_version`, `publisher`, `coverage` | |
-| `conflicts` | `[{ claim_id, class, statement, status_note, evidence_class, errors[], location, target_hash, passages: [{ ref, start, end, relation, explanation, verses: [{ n, text, in_range }] }] }]` |
+| `conflicts` | `[{ claim_id, class, statement (what the book says), flagged? (the analysis's formulation of the flagged point; AI voice), status_note, evidence_class, errors[], location, target_hash, passages: [{ ref, start, end, relation, explanation, verses: [{ n, text, in_range }] }] }]` |
 | `claims` | `[{ id, statement, speaker, stance, importance, claim_type, location, evidence_class, review_status, argument_validity, conflict_class, treatment, narrowed, rationale, dissent, errors[], target_hash }]` |
 
 `location` is `{ printed_page, pdf_page, epub_location }` (any may be null). `errors[]` items are `{ code, severity, status }`.

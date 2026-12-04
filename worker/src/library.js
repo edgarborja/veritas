@@ -53,8 +53,16 @@ export function validateBundle(dir) {
       if (!isObj(b.report) || !Array.isArray(b.claims) || !Array.isArray(b.conflicts)) problems.push(`${s.id}: report, claims or conflicts missing`);
       if (!isStr(b.target_hash, 128)) problems.push(`${s.id}: target_hash missing`);
       for (const c of b.claims ?? []) if (!isStr(c.id, 64) || !ID_RE.test(c.id)) problems.push(`${s.id}: invalid claim id`);
-      // Each of these is sent alone in one relay message, so each must fit in one.
+      // Decisions bind to a claim's hash; an observation must carry the same hash as its claim, or every decision on
+      // it would be refused as stale.
+      const claimHash = new Map((b.claims ?? []).map((c) => [c.id, c.target_hash]));
+      for (const k of b.conflicts ?? []) {
+        if (!isStr(k.target_hash, 128)) problems.push(`${s.id}: observation ${k.claim_id} has no target_hash`);
+        else if (claimHash.get(k.claim_id) !== k.target_hash) problems.push(`${s.id}: observation ${k.claim_id} hash differs from its claim's`);
+      }
+      // Each of these is sent alone in one relay message, so each must fit in one (book.get also carries the source row).
       const { claims, conflicts, ...head } = b;
+      head.__source = s;
       for (const [what, item] of [["book header", head], ...(conflicts ?? []).map((c) => ["conflict", c]), ...(claims ?? []).map((c) => ["claim", c])]) {
         if (size(item) > MAX_ITEM_BYTES) problems.push(`${s.id}: a ${what} is ${size(item)} bytes; at most ${MAX_ITEM_BYTES} fit in one message`);
       }
@@ -72,6 +80,8 @@ export class Library {
   #lib = null;
   #libId = null;
   #books = new Map();
+  #targets = new Map();
+  #targetsId = null;
 
   constructor(store) {
     this.store = store;
@@ -134,6 +144,26 @@ export class Library {
       if (this.#books.size > 40) this.#books.delete(this.#books.keys().next().value);
     }
     return this.#books.get(id);
+  }
+
+  /**
+   * Per-book review targets of the current bundle, read once per bundle: the report's hash and, for each
+   * observation (a conflict), its claim id and hash. Lets per-reviewer progress be computed without opening books.
+   */
+  targets() {
+    const id = this.currentId;
+    if (!id) return new Map();
+    if (this.#targetsId !== id) {
+      const map = new Map();
+      for (const s of this.lib.sources) {
+        if (!s.has_report) continue;
+        const b = readJson(join(this.root, id, "books", `${s.id}.json`));
+        map.set(s.id, { report: b.target_hash, observations: new Map(b.conflicts.map((k) => [k.claim_id, k.target_hash])) });
+      }
+      this.#targets = map;
+      this.#targetsId = id;
+    }
+    return this.#targets;
   }
 
   /** Bundles on disk, for the CLI. */

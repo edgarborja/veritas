@@ -230,7 +230,7 @@ The worker gives each paired key one role. The role is stored in the worker's co
 | `owner` | everything; their review decisions are marked `final: true` |
 | `reviewer` | read the library and record review decisions |
 | `reader` | read the library and the recorded decisions |
-| `agent` | only `info` for now; analysis jobs arrive in a later protocol phase |
+| `agent` | only `info` and `me.leave` for now; analysis jobs arrive in a later protocol phase |
 
 `veritas init` prints the owner's invite. `veritas pair --invite` grants `reviewer` unless `--role` says otherwise. A key approved by hand from the pending list is a `reader` unless `--role` is given. Keys paired before roles existed are readers.
 
@@ -246,18 +246,38 @@ Every list result has the form `{ items, offset, next, total }`. A worker fills 
 |---|---|---|---|
 | `info` | all | — | see [Capability discovery](#capability-discovery) |
 | `library.summary` | owner, reviewer, reader | — | `{ sources, reports, pending, claims, conflicts: {class: n}, relevance: {band: n}, reviewed_books }` |
-| `library.list` | owner, reviewer, reader | `offset?`, `q?` (title/author/id, accents ignored), `relevance?`, `conflict?` (class id), `only_reports?` (bool), `sort?` (`title`, `score`, `conflicts`, `relevance`) | page of source rows (BUNDLE.md) with `decisions` (count) added. Sources with a report come first. |
+| `library.list` | owner, reviewer, reader | `offset?`, `q?` (title, original title, author or id; accents ignored), `tab?` (`pending`, `done`, `all`), `flag?` (`contradiction`, `stale`, `attention` — owner only), `sort?` (`next` default, `title`, `score`, `conflicts`, `relevance`), `relevance?`, `conflict?`, `only_reports?` | page of source rows (BUNDLE.md), each with `mine` (the caller's progress, below) |
+| `me.summary` | owner, reviewer, reader | — | `{ name, role, books: { done, in_progress, pending, unanalyzed }, stale_decisions, contradiction_books_open, next }`; the owner also gets `awaiting_final` and `awaiting_final_books` |
 | `book.get` | owner, reviewer, reader | `id` | the book file without `claims` and `conflicts`, plus `source` (its row) and `counts: { claims, conflicts }` |
 | `book.conflicts` | owner, reviewer, reader | `id`, `offset?` | page of conflicts, each with its Bible passages and verse text |
 | `book.claims` | owner, reviewer, reader | `id`, `offset?` | page of evaluated claims |
-| `review.list` | owner, reviewer, reader | `book` | `{ book, decisions }`: the latest decision of each reviewer on each target of that book, with `stale` (the target changed since) and `mine` |
+| `me.leave` | all | — | `{ left: true }`: removes the caller's own key from the allow list (unlinking a device) |
+| `review.list` | owner, reviewer, reader | `book`, `offset?` | a page `{ book, decisions, hidden, offset, next, total }`: the latest decision of each reviewer on each target of that book, with `stale` (the target changed since) and `mine`. See [independent judgment](#independent-judgment). |
 | `review.submit` | owner, reviewer | `book`, `target_type` (`book` or `claim`), `target_id`, `target_hash`, `decision`, `comment?` | the stored record |
+
+### Progress
+
+An **observation** is one entry of `book.conflicts`. For each book, `mine` is
+`{ status, observations, decided, deferred, stale, report_decision, report_stale }`:
+
+* an observation is *decided* when the caller's latest decision on it is for its current `target_hash` and is not `defer`; *deferred* when it is `defer`; *stale* when it was for an older version;
+* `status` is `unanalyzed` (no report), `pending` (no decision at all), `done` (every observation decided and a current, non-deferred decision on the report) or `in_progress`.
+
+`sort: "next"` orders books for "what to review next": books with a stale decision of the caller, then books in progress, then pending books with a possible contradiction, then other pending books, then done books, then unanalyzed ones; within each group by relevance (`very_high` first) and then by number of observations.
+
+`awaiting_final` (owner only) counts targets whose current reviewer decisions disagree (more than one of `agree`, `revise`, `disagree`) or include `request_more_review`, and that have no current, non-deferred decision of an owner.
+
+The draft `score` (and `rated_weight`) is returned to owners only.
+
+### Independent judgment
+
+A reviewer does not see other people's decisions on a target until they have a current decision on it themselves; `hidden` maps `"<target_type>:<target_id>"` to the number of decisions withheld. Readers see only owners' final decisions. Owners see everything.
 
 `review.submit` rules:
 
 * `decision` is one of `agree`, `disagree`, `revise`, `defer`, `request_more_review`. `disagree` and `revise` need a non-empty `comment` (at most 2,000 characters).
 * `target_hash` MUST be the hash the viewer was shown. If the target has changed in the current bundle, the call fails with `stale` and nothing is stored.
-* The record carries the reviewer's public key (from the event signature), label and role, the bundle id and the time. The worker appends it to `reviews.jsonl` in its home directory and never rewrites or deletes a record; a newer decision supersedes an older one from the same key.
+* The record carries the reviewer's public key (from the event signature), label (the name given in their invite) and role, the bundle id and the time. The worker appends it to `reviews.jsonl` in its home directory and never rewrites or deletes a record; a newer decision supersedes an older one from the same key.
 * A recorded decision is not an approval of the book or its theology. It is a reviewer's response to an AI screening report. Whatever process consumes these records decides what they mean.
 
 ### Error codes added by Veritas

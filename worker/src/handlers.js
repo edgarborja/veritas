@@ -59,6 +59,7 @@ const norm = (s) =>
     .toLowerCase();
 
 export function createHandlers({ library, ledger }) {
+  const store = library.store;
   const needLib = () => {
     const lib = library.lib;
     if (!lib) throw new RpcError("no_library", "the worker has no library loaded yet");
@@ -82,6 +83,94 @@ export function createHandlers({ library, ledger }) {
     const latest = new Map();
     for (const r of ledger.forBook(bookId)) latest.set(`${r.reviewer.pubkey}|${r.target_type}:${r.target_id}`, r);
     return [...latest.values()].map((r) => ({ ...r, stale: current.get(`${r.target_type}:${r.target_id}`) !== r.target_hash }));
+  }
+
+  // ---------------------------------------------------------------- per-reviewer progress
+  //
+  // An observation is a conflict in a book's report. A reviewer has "decided" it when their latest decision on it
+  // is for the current version and is not "defer". A book is done when every observation is decided and the report
+  // has a current, non-deferred decision.
+
+  /** Latest decision per `${pubkey}|${type}:${id}`. */
+  function latestAll() {
+    const latest = new Map();
+    for (const r of ledger.all()) latest.set(`${r.reviewer.pubkey}|${r.target_type}:${r.target_id}`, r);
+    return latest;
+  }
+
+  function progress(bookId, pubkey, latest, targets) {
+    const t = targets.get(bookId);
+    if (!t) return { status: "unanalyzed", observations: 0, decided: 0, deferred: 0, stale: 0, report_decision: null, report_stale: false };
+    let decided = 0, deferred = 0, stale = 0, any = false;
+    for (const [claimId, hash] of t.observations) {
+      const d = latest.get(`${pubkey}|claim:${claimId}`);
+      if (!d) continue;
+      any = true;
+      if (d.target_hash !== hash) stale++;
+      else if (d.decision === "defer") deferred++;
+      else decided++;
+    }
+    const rd = latest.get(`${pubkey}|book:${bookId}`);
+    const reportStale = !!rd && rd.target_hash !== t.report;
+    const reportDecision = rd && !reportStale ? rd.decision : null;
+    any ||= !!rd;
+    const done = decided === t.observations.size && reportDecision !== null && reportDecision !== "defer";
+    return {
+      status: done ? "done" : any ? "in_progress" : "pending",
+      observations: t.observations.size, decided, deferred, stale,
+      report_decision: reportDecision, report_stale: reportStale,
+    };
+  }
+
+  /**
+   * Observations (and reports) waiting for the owner's final decision: reviewers disagree among themselves, or one
+   * asked for another opinion, and no owner has a current, non-deferred decision on it.
+   */
+  function awaitingFinal(latest, targets) {
+    const owners = new Set(store.config.access.users.filter((u) => roleOf(u) === "owner").map((u) => u.pubkey));
+    const byTarget = new Map(); // `${type}:${id}` -> current decisions
+    for (const r of latest.values()) {
+      const t = targets.get(r.book);
+      if (!t) continue;
+      const current = r.target_type === "book" ? t.report : t.observations.get(r.target_id);
+      if (r.target_hash !== current) continue;
+      const key = `${r.target_type}:${r.target_id}`;
+      if (!byTarget.has(key)) byTarget.set(key, { book: r.book, reviewers: [], owner: false });
+      const e = byTarget.get(key);
+      if (owners.has(r.reviewer.pubkey)) e.owner ||= r.decision !== "defer";
+      else e.reviewers.push(r.decision);
+    }
+    const waiting = [];
+    for (const [key, e] of byTarget) {
+      if (e.owner) continue;
+      const opinions = new Set(e.reviewers.filter((d) => d !== "defer" && d !== "request_more_review"));
+      if (e.reviewers.includes("request_more_review") || opinions.size > 1) waiting.push({ key, book: e.book });
+    }
+    return waiting;
+  }
+
+  const RANK = { very_high: 0, high: 1, moderate: 2, low: 3 };
+  /** The fixed order of "Siguiente" (docs/design/01-informe-ux.md, step 2). Lower is sooner. */
+  function nextKey(s) {
+    const m = s.mine;
+    const group =
+      m.status === "unanalyzed" ? 6
+      : m.stale > 0 || m.report_stale ? 0
+      : m.status === "in_progress" ? 1
+      : m.status === "pending" && (s.conflicts?.contradiction ?? 0) > 0 ? 2
+      : m.status === "pending" ? 3
+      : 5; // done
+    return [group, RANK[s.relevance] ?? 4, -m.observations];
+  }
+  const cmpKeys = (a, b) => {
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+    return 0;
+  };
+
+  function rowsWithProgress(lib, pubkey) {
+    const latest = latestAll();
+    const targets = library.targets();
+    return { latest, targets, rows: lib.sources.map((s) => ({ ...s, mine: progress(s.id, pubkey, latest, targets) })) };
   }
 
   const methods = {
@@ -128,7 +217,7 @@ export function createHandlers({ library, ledger }) {
       };
     },
 
-    async "library.list"(p) {
+    async "library.list"(p, ctx) {
       const lib = needLib();
       const offset = int(p.offset, "offset", 0, 100_000, 0);
       const q = norm(text(p.q, "q", 100, ""));
@@ -136,33 +225,78 @@ export function createHandlers({ library, ledger }) {
       const conflict = text(p.conflict, "conflict", 30, "");
       if (p.only_reports !== undefined && typeof p.only_reports !== "boolean") throw bad("only_reports must be true or false");
       const onlyReports = p.only_reports === true;
-      const sort = oneOf(p.sort, "sort", ["title", "score", "conflicts", "relevance"], "title");
-      const reviewedBy = new Map();
-      for (const r of ledger.all()) reviewedBy.set(r.book, (reviewedBy.get(r.book) ?? 0) + 1);
-      const rank = { very_high: 0, high: 1, moderate: 2, low: 3, unknown: 4 };
+      const tab = oneOf(p.tab, "tab", ["pending", "done", "all"], "all");
+      const flag = oneOf(p.flag, "flag", ["contradiction", "stale", "attention"], undefined);
+      const sort = oneOf(p.sort, "sort", ["next", "title", "score", "conflicts", "relevance"], "next");
+      const role = roleOf(ctx.user);
+      if (flag === "attention" && role !== "owner") throw new RpcError("forbidden", "only the owner has an attention list");
+      const { latest, targets, rows: all } = rowsWithProgress(lib, ctx.sender);
+      const attention = flag === "attention" ? new Set(awaitingFinal(latest, targets).map((w) => w.book)) : null;
       const conflictsOf = (s) => Object.values(s.conflicts ?? {}).reduce((a, b) => a + b, 0);
       const by = {
+        next: (a, b) => cmpKeys(nextKey(a), nextKey(b)) || norm(a.title).localeCompare(norm(b.title)),
         title: (a, b) => norm(a.title).localeCompare(norm(b.title)),
         score: (a, b) => (b.score ?? -1) - (a.score ?? -1),
         conflicts: (a, b) => (b.conflicts?.contradiction ?? 0) - (a.conflicts?.contradiction ?? 0) || conflictsOf(b) - conflictsOf(a),
-        relevance: (a, b) => (rank[a.relevance ?? "unknown"] ?? 5) - (rank[b.relevance ?? "unknown"] ?? 5) || (b.score ?? -1) - (a.score ?? -1),
+        relevance: (a, b) => (RANK[a.relevance] ?? 4) - (RANK[b.relevance] ?? 4) || (b.score ?? -1) - (a.score ?? -1),
       };
-      const rows = lib.sources
+      const rows = all
         .filter(
           (s) =>
             (!q || norm(`${s.title} ${s.original_title ?? ""} ${(s.authors ?? []).join(" ")} ${s.id}`).includes(q)) &&
             (!relevance || s.relevance === relevance) &&
             (!conflict || (s.conflicts?.[conflict] ?? 0) > 0) &&
-            (!onlyReports || s.has_report),
+            (!onlyReports || s.has_report) &&
+            (tab === "all" || (tab === "done" ? s.mine.status === "done" : s.mine.status === "pending" || s.mine.status === "in_progress")) &&
+            (flag !== "contradiction" || (s.conflicts?.contradiction ?? 0) > 0) &&
+            (flag !== "stale" || s.mine.stale > 0 || s.mine.report_stale) &&
+            (!attention || attention.has(s.id)),
         )
-        .sort((a, b) => (a.has_report === b.has_report ? by[sort](a, b) : a.has_report ? -1 : 1));
-      return page(rows.map((s) => ({ ...s, decisions: reviewedBy.get(s.id) ?? 0 })), offset);
+        .sort((a, b) => (sort === "next" || a.has_report === b.has_report ? by[sort](a, b) : a.has_report ? -1 : 1));
+      // The draft score is not shown to reviewers or readers (docs/design/01-informe-ux.md, open question 5).
+      return page(role === "owner" ? rows : rows.map(({ score, ...r }) => r), offset);
     },
 
-    async "book.get"(p) {
+    async "me.summary"(_p, ctx) {
+      const lib = needLib();
+      const role = roleOf(ctx.user);
+      const { latest, targets, rows } = rowsWithProgress(lib, ctx.sender);
+      const books = { done: 0, in_progress: 0, pending: 0, unanalyzed: 0 };
+      let stale = 0, contradictionOpen = 0;
+      for (const s of rows) {
+        books[s.mine.status]++;
+        stale += s.mine.stale + (s.mine.report_stale ? 1 : 0);
+        if ((s.conflicts?.contradiction ?? 0) > 0 && s.mine.status !== "done" && s.mine.status !== "unanalyzed") contradictionOpen++;
+      }
+      const candidates = rows.filter((s) => s.mine.status !== "unanalyzed" && s.mine.status !== "done");
+      candidates.sort((a, b) => cmpKeys(nextKey(a), nextKey(b)) || norm(a.title).localeCompare(norm(b.title)));
+      const strip = (r) => (r && role !== "owner" ? (({ score, ...x }) => x)(r) : r);
+      const out = {
+        name: ctx.user?.label ?? "",
+        role,
+        books,
+        stale_decisions: stale,
+        contradiction_books_open: contradictionOpen,
+        next: strip(candidates[0] ?? null),
+      };
+      if (role === "owner") {
+        const waiting = awaitingFinal(latest, targets);
+        out.awaiting_final = waiting.length;
+        out.awaiting_final_books = new Set(waiting.map((w) => w.book)).size;
+      }
+      return out;
+    },
+
+    async "book.get"(p, ctx) {
       const b = needBook(p.id);
       const { claims, conflicts, ...rest } = b;
-      return { source: library.source(b.id), ...rest, counts: { claims: claims.length, conflicts: conflicts.length } };
+      const source = library.source(b.id);
+      if (roleOf(ctx.user) !== "owner") {
+        delete rest.score;
+        delete rest.rated_weight;
+        return { source: source && (({ score, ...x }) => x)(source), ...rest, counts: { claims: claims.length, conflicts: conflicts.length } };
+      }
+      return { source, ...rest, counts: { claims: claims.length, conflicts: conflicts.length } };
     },
 
     async "book.conflicts"(p) {
@@ -178,7 +312,31 @@ export function createHandlers({ library, ledger }) {
     async "review.list"(p, ctx) {
       needLib();
       const bookId = id(p.book, "book");
-      return { book: bookId, decisions: decisions(bookId).map((r) => ({ ...r, mine: r.reviewer.pubkey === ctx.sender })) };
+      const offset = int(p.offset, "offset", 0, 100_000, 0);
+      const all = decisions(bookId).map((r) => ({ ...r, mine: r.reviewer.pubkey === ctx.sender }));
+      // Paged like every list (decisions carry comments of up to 2,000 characters); `hidden` comes with each page.
+      const paged = (list, hidden) => {
+        const pg = page(list, offset);
+        return { book: bookId, decisions: pg.items, hidden, offset: pg.offset, next: pg.next, total: pg.total };
+      };
+      if (roleOf(ctx.user) === "owner") return paged(all, {});
+      // Independent judgment: a reviewer sees others' decisions on a target only after deciding it themselves
+      // (a current decision). Readers never decide, so they see only the owner's final decisions.
+      const decidedByMe = new Set(all.filter((r) => r.mine && !r.stale).map((r) => `${r.target_type}:${r.target_id}`));
+      const visible = [];
+      const hidden = {};
+      for (const r of all) {
+        const key = `${r.target_type}:${r.target_id}`;
+        if (r.mine || decidedByMe.has(key) || (roleOf(ctx.user) === "reader" && r.final)) visible.push(r);
+        else hidden[key] = (hidden[key] ?? 0) + 1;
+      }
+      return paged(visible, hidden);
+    },
+
+    /** Remove the caller's own key from the allow list ("Desvincular este dispositivo"). */
+    async "me.leave"(_p, ctx) {
+      store.removeUser(ctx.sender);
+      return { left: true };
     },
 
     async "review.submit"(p, ctx) {
