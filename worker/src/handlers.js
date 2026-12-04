@@ -331,8 +331,18 @@ export function createHandlers({ library, ledger, positions = new Positions(libr
       return c;
     },
 
+    /** Where this person left off in a book's text, without the text: `{ id, blocks, block|null, at|null }`. */
+    async "book.place"(p, ctx) {
+      needLib();
+      const s = library.source(p.id);
+      if (!s?.text_blocks) throw new RpcError("not_found", "this library has no text for that book");
+      const saved = positions.get(ctx.sender, s.id);
+      const block = Number.isInteger(saved?.block) ? Math.min(saved.block, s.text_blocks - 1) : null;
+      return { id: s.id, blocks: s.text_blocks, block, at: block === null ? null : (saved.at ?? null) };
+    },
+
     /**
-     * One block (two or three paragraphs) of a book's text. Without `block`, the one where this person left off.
+     * One reading page (about a half-letter page) of a book's text. Without `block`, the one where this person left off.
      * Asking for a block remembers it as their place in the book, unless `remember` is false.
      */
     async "book.text"(p, ctx) {

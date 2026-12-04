@@ -430,6 +430,11 @@ test("book.text serves one reading page at a time and remembers each person's pl
   assert.equal((await a.call("book.text", { id: "S-test-a", block: 99 })).block, 2, "past the end: the last page");
   await a.call("book.text", { id: "S-test-a", block: 1, remember: false });
   assert.equal((await a.call("book.text", { id: "S-test-a" })).block, 2, "remember: false leaves the place alone");
+  const place = await a.call("book.place", { id: "S-test-a" });
+  assert.equal(place.block, 2, "book.place tells where this person is, without the text");
+  assert.equal(place.blocks, 3);
+  assert.equal(place.paras, undefined);
+  assert.equal((await b.call("book.place", { id: "S-test-a" })).block, null, "nobody else's place");
   await assert.rejects(a.call("book.text", { id: "S-test-b" }), { code: "not_found" });
   const reader = userWithRole("reader");
   await assert.rejects(reader.call("book.text", { id: "S-test-a" }), { code: "forbidden" }, "the full text is not for readers");

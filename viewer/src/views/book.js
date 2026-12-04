@@ -81,6 +81,36 @@ function render(app, view, box, session) {
   paintCard();
   view.onLeave(session.subscribe(paintCard));
 
+  // ---- the reading card: the book's own text, how long it is and where this person left off
+  const readable = Boolean(s.text_blocks) && app.can("book.text");
+  const readCard = readable ? h("aside", { class: "review-card read-card", "aria-label": "Leer este libro" }) : null;
+  const paintRead = (place) => {
+    const pages = s.text_blocks;
+    const at = place && Number.isInteger(place.block) ? place.block + 1 : null;
+    const pct = at ? Math.round((at / pages) * 100) : 0;
+    clear(
+      readCard,
+      h(
+        "div",
+        { class: "review-text" },
+        h("p", { class: "review-count" }, `El libro: ${n(pages, "página", "páginas")}`),
+        h("p", { class: "review-kinds" }, "Páginas de lectura del tamaño de media carta, con el texto que leyó el análisis."),
+        place === undefined
+          ? h("p", { class: "review-kinds" }, "Buscando dónde se quedó…")
+          : at
+            ? h("div", { class: "next-progress" }, h("span", {}, dotted(`Va en la página ${at} de ${pages}`, `${pct} %`)), meter(at, pages))
+            : h("p", { class: "review-kinds" }, "Aún no ha empezado a leerlo."),
+      ),
+      h("a", { class: "btn large", href: `#/libro/${s.id}/leer` }, icon("book", 20), at ? "Seguir leyendo" : "Leer el libro"),
+    );
+  };
+  if (readable) {
+    paintRead(undefined);
+    if (app.can("book.place"))
+      app.api.call("book.place", { id: s.id }, { alive: () => view.alive }).then((pl) => view.alive && paintRead(pl), () => view.alive && paintRead(null));
+    else paintRead(null);
+  }
+
   // ---- summary with «Leer más»
   const summary = h("p", { class: "read clamp" }, r.summary ?? "");
   const moreBtn = h("button", { class: "link", type: "button", hidden: true, onclick: () => {
@@ -115,12 +145,11 @@ function render(app, view, box, session) {
         heading,
         s.original_title ? h("p", { class: "book-original" }, "Título original: ", h("span", { lang: s.language && s.language !== "es" ? s.language : null }, s.original_title)) : null,
         h("p", { class: "book-meta" }, dotted((s.authors ?? []).join(", "), s.year, b.publisher)),
-        s.text_blocks && app.can("book.text") ? h("p", { class: "book-read" }, h("a", { class: "btn", href: `#/libro/${s.id}/leer` }, icon("book", 18), "Leer el libro")) : null,
         editions(s.other_editions),
         h("p", { class: "book-draft" }, h("span", { class: "ai-tag" }, "IA · borrador"), h("span", {}, full ? "Análisis preliminar hecho por IA sobre el libro completo. Nadie lo ha aprobado." : "Análisis preliminar hecho por IA sobre una muestra del libro. Nadie lo ha aprobado.")),
         coverage,
       ),
-      card,
+      h("div", { class: "book-side" }, card, readCard),
       h(
         "div",
         { class: "book-body" },

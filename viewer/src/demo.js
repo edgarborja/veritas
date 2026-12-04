@@ -196,11 +196,11 @@ export function createDemo(search) {
   const methods = {
     info() {
       const role = me.role;
-      const all = ["info", "library.summary", "library.list", "me.summary", "me.leave", "book.get", "book.details", "book.text", "book.conflicts", "book.claims", "review.list", "review.submit", "review.withdraw"];
+      const all = ["info", "library.summary", "library.list", "me.summary", "me.leave", "book.get", "book.details", "book.text", "book.place", "book.conflicts", "book.claims", "review.list", "review.submit", "review.withdraw"];
       if (role === "owner") all.push("library.overview", "library.authors");
       return {
         app: "veritas", name: "Biblioteca de ejemplo", version: "demo", protocol: 1, role, label: me.label,
-        methods: role === "reader" ? all.filter((m) => !m.startsWith("review.submit") && m !== "review.withdraw" && m !== "book.text") : all,
+        methods: role === "reader" ? all.filter((m) => !m.startsWith("review.submit") && m !== "review.withdraw" && m !== "book.text" && m !== "book.place") : all,
         library: fault === "vacia" ? null : { bundle_id: "DEMO", name: "Biblioteca de ejemplo", generated_at: new Date().toISOString(), notice: null, sources: BOOKS.length, reports: BOOKS.filter((b) => b.obs).length },
         framework: fault === "vacia" ? null : FRAMEWORK, time: Date.now(),
       };
@@ -259,6 +259,12 @@ export function createDemo(search) {
       return page(conflicts(withReport(p.id)), p.offset ?? 0, 4);
     },
     "book.claims": (p) => page(claims(withReport(p.id)), p.offset ?? 0, 8),
+    "book.place"(p) {
+      const b = BOOKS.find((x) => x.id === p.id);
+      if (!b) throw new DemoError("not_found");
+      const block = readingPlace.get(b.id) ?? null;
+      return { id: b.id, blocks: DEMO_TEXT_BLOCKS, block, at: null };
+    },
     // Invented placeholder text, so the reading view can be tried: it is not taken from any book.
     "book.text"(p) {
       const b = BOOKS.find((x) => x.id === p.id);
