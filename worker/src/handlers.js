@@ -150,7 +150,7 @@ export function createHandlers({ library, ledger }) {
       const rows = lib.sources
         .filter(
           (s) =>
-            (!q || norm(`${s.title} ${(s.authors ?? []).join(" ")} ${s.id}`).includes(q)) &&
+            (!q || norm(`${s.title} ${s.original_title ?? ""} ${(s.authors ?? []).join(" ")} ${s.id}`).includes(q)) &&
             (!relevance || s.relevance === relevance) &&
             (!conflict || (s.conflicts?.[conflict] ?? 0) > 0) &&
             (!onlyReports || s.has_report),

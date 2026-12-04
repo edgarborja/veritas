@@ -12,6 +12,8 @@ Identifiers (`bundle_id`, source ids, claim ids) match `^[A-Za-z0-9_-]{1,64}$`. 
 Each single conflict, claim, source row, and a book file without its `claims` and `conflicts`, must stay under 19 KB of
 JSON, because each is sent in one relay message (PROTOCOL.md, large payloads). Import refuses larger items.
 Unknown fields are kept and ignored. Text fields are shown as plain text, never as HTML.
+`title` is the title shown to readers (in the viewer's language); when it is a translation, `original_title` keeps the
+title as printed and `title_source` says where the translation came from.
 
 ## library.json
 
@@ -40,7 +42,7 @@ Everything the viewer labels comes from here, so Veritas carries no fixed theolo
 
 ### source row
 
-`{ id, title, authors[], year, language, state, group: {id, role}|null, has_report, claims, conflicts: {class: n},
+`{ id, title, original_title?, title_source?, authors[], year, language, state, group: {id, role}|null, has_report, claims, conflicts: {class: n},
 score, score_status, relevance, depth, target_hash? }`
 
 ## books/<id>.json

@@ -244,7 +244,7 @@ async function renderLibrary(view) {
           "tr",
           { class: s.has_report ? "row" : "", onclick: s.has_report ? () => (location.hash = `#/libro/${s.id}`) : null },
           h("td", {}, s.has_report ? h("a", { href: `#/libro/${s.id}` }, s.title ?? s.id) : s.title ?? s.id,
-            h("div", { class: "muted small" }, [s.id, s.language].filter(Boolean).join(" · "))),
+            s.original_title ? h("div", { class: "muted small" }, `Original: ${s.original_title}`) : null),
           h("td", {}, (s.authors ?? []).join(", ")),
           h("td", {}, s.year ?? ""),
           h("td", {}, label("states", s.state), s.group ? h("div", { class: "muted small" }, `${s.group.id} · ${s.group.role === "primary" ? "principal" : "secundaria"}`) : null),
@@ -304,6 +304,7 @@ async function renderBook(view, id) {
 
   view.replaceChildren(
     h("h2", {}, s.title ?? id),
+    s.original_title ? h("p", { class: "muted small" }, `Título original: ${s.original_title}${s.title_source ? ` (${s.title_source})` : ""}`) : null,
     h("p", { class: "muted" }, [(s.authors ?? []).join(", "), s.year, book.publisher, id, label("states", s.state)].filter(Boolean).join(" · ")),
     h("div", { class: "grid2" },
       h("div", { class: "card" }, h("h3", {}, "Resumen"), h("p", {}, r.summary ?? ""), h("h3", {}, "Tesis"), h("p", {}, r.thesis ?? ""),
