@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 export const BUNDLE_FORMAT = "veritas-library-1";
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const MAX_FILE_BYTES = 2_000_000;
+const MAX_FILE_BYTES = 8_000_000; // a book report with every evaluated claim (Pass 2 reaches ~2 MB); held in memory, served per item
 const MAX_ITEM_BYTES = 19_000; // under LIMITS.maxPlaintextBytes, with room for the response envelope
 const size = (v) => Buffer.byteLength(JSON.stringify(v));
 // A cover travels alone in one message, base64-encoded (4/3 larger) inside the response envelope.
